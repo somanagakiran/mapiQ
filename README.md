@@ -101,4 +101,4 @@ Farhi, Goldstone & Gutmann (2014), QAOA · Hadfield et al., *Algorithms* 12 (201
 
 ## License
 
-MIT. Map data © OpenStreetMap contributors (ODbL), routing by OSRM, vector tiles by OpenFreeMap.
+MIT © 2026 PRATTIPATI SOMA NAGA KIRAN. Map data © OpenStreetMap contributors (ODbL), routing by OSRM, vector tiles by OpenFreeMap.

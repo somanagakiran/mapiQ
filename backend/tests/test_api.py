@@ -38,7 +38,9 @@ def wait(client, job_id, timeout=180):
 def test_health(client):
     j = client.get("/api/health").get_json()
     assert j["success"] and j["devices"]["aer"]
-    assert "FakeTorino" in j["devices"]["fake"]
+    ids = [c["id"] for c in j["devices"]["chips"]]
+    assert "ibm_torino" in ids and "ibm_pittsburgh" in ids
+    assert not any("fake" in c["id"].lower() or "fake" in c["label"].lower() for c in j["devices"]["chips"])
 
 
 def test_route_qaoa(client):
@@ -52,13 +54,13 @@ def test_route_qaoa(client):
     assert res["ledger"]["kind"] == "route"
 
 
-def test_route_on_fake_device_reports_physical_qubits(client):
-    r = client.post("/api/route", json={"stops": pts(5, 1), "device": "fake:FakeTorino",
+def test_route_on_real_chip_model_reports_physical_qubits(client):
+    r = client.post("/api/route", json={"stops": pts(5, 1), "device": "chip:ibm_torino",
                                         "qaoa": {"reps": 1, "restarts": 1, "maxiter": 40}})
     j = wait(client, r.get_json()["job_id"])
     assert j["status"] == "done", j["error"]
     q = j["result"]["quantum"]
-    assert q["backend"] == "fake_torino"
+    assert q["backend"] == "ibm_torino" and q["backend_label"] == "IBM Torino"
     assert len(q["physical_qubits"]) == q["encoding"]["num_qubits"]
 
 
@@ -89,9 +91,9 @@ def test_place(client):
     ("/api/route", {"stops": pts(4), "device": "quantum9000"}),
     ("/api/route", {"stops": pts(12), "solver": "qaoa"}),
     ("/api/route", {"stops": pts(3), "distance_matrix": [[0, 1], [1, 0]]}),
-    ("/api/route", {"stops": pts(4), "device": "fake:NotAChip"}),
+    ("/api/route", {"stops": pts(4), "device": "chip:ibm_notachip"}),
     ("/api/place", {"sites": pts(5), "demand": pts(3), "k": 5}),
-    ("/api/place", {"sites": pts(14), "demand": pts(3), "k": 3, "device": "fake:FakeTorino"}),
+    ("/api/place", {"sites": pts(14), "demand": pts(3), "k": 3, "device": "chip:ibm_torino"}),
 ])
 def test_rejects_bad_input(client, path, payload):
     r = client.post(path, json=payload)
@@ -99,7 +101,8 @@ def test_rejects_bad_input(client, path, payload):
 
 
 def test_chip_data(client):
-    j = client.get("/api/chips/FakeTorino").get_json()
+    j = client.get("/api/chips/ibm_torino").get_json()
+    assert j["name"] == "ibm_torino" and j["label"] == "IBM Torino"
     assert j["num_qubits"] == 133 and len(j["qubits"]) == 133
     assert j["two_qubit_gate"] == "cz"
     assert 0 < j["median"]["two_qubit_error"] < 0.05
@@ -123,7 +126,7 @@ def test_simulator_runs_have_no_job_id(client):
 
 
 def test_device_run_includes_execution_replay(client):
-    r = client.post("/api/route", json={"stops": pts(5, 11), "device": "fake:FakeTorino",
+    r = client.post("/api/route", json={"stops": pts(5, 11), "device": "chip:ibm_torino",
                                         "qaoa": {"reps": 1, "restarts": 1, "maxiter": 30}})
     q = wait(client, r.get_json()["job_id"])["result"]["quantum"]
     rep = q["replay"]

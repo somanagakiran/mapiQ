@@ -81,6 +81,6 @@ Farhi et al. 2014 (QAOA) · Hadfield et al., *Algorithms* 12 (2019) (alternating
 
 ## Contributing and support
 
-Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). This project follows the [Qiskit code of conduct](CODE_OF_CONDUCT.md). It is maintained on a best-effort basis by its author; expect a reply to issues within about a week.
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). This project follows the [Qiskit code of conduct](CODE_OF_CONDUCT.md). It is maintained by PRATTIPATI SOMA NAGA KIRAN on a best-effort basis; expect a reply to issues within about a week.
 
 MIT licensed.

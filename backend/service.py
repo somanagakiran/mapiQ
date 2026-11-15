@@ -97,18 +97,21 @@ def qaoa_solver(data) -> QAOASolver:
 
 # ------------------------------------------------------------------ devices
 def device_info(data) -> tuple:
-    """-> (kind, name) where kind is aer | fake | ibm."""
+    """-> (kind, name) where kind is aer | chip | ibm.
+
+    ``chip:<ibm_name>`` simulates the run with a real IBM processor's layout and
+    measured error rates; ``ibm[:<name>]`` runs on the live processor."""
     dev = str(data.get("device", "aer"))
     if dev == "aer":
         return "aer", "aer_simulator"
-    if dev.startswith("fake:"):
+    if dev.startswith(("chip:", "fake:")):
         name = dev.split(":", 1)[1]
-        if name not in chips.available_fake_devices():
-            raise BadRequest(f"unknown device model {name!r}")
-        return "fake", name
+        if chips.model_class(name) is None:
+            raise BadRequest(f"unknown IBM processor {name!r}")
+        return "chip", chips.public_name(name)
     if dev == "ibm" or dev.startswith("ibm:"):
         return "ibm", dev.split(":", 1)[1] if ":" in dev else None
-    raise BadRequest("device must be 'aer', 'fake:<FakeName>' or 'ibm[:<backend>]'")
+    raise BadRequest("device must be 'aer', 'chip:<ibm_name>' or 'ibm[:<backend>]'")
 
 
 def ibm_configured() -> bool:
@@ -135,9 +138,9 @@ def make_sampler(kind, name, qubits, seed=7):
         from qiskit_aer.primitives import SamplerV2
         return SamplerV2(seed=seed), None
     from qiskit_ibm_runtime import SamplerV2
-    if kind == "fake":
+    if kind == "chip":
         if qubits > NOISY_MAX_QUBITS:
-            raise BadRequest(f"noise-model simulation is limited to {NOISY_MAX_QUBITS} qubits "
+            raise BadRequest(f"real-chip noise simulation is limited to {NOISY_MAX_QUBITS} qubits "
                              f"(this circuit needs {qubits}); use fewer stops/sites or the ideal simulator")
         backend = chips.fake_backend(name)
         s = SamplerV2(mode=backend)
@@ -159,6 +162,8 @@ def make_sampler(kind, name, qubits, seed=7):
 def _quantum_payload(res, enc_qubits) -> dict:
     d = res.to_dict()
     d["qasm3"] = res.qasm() if enc_qubits <= 16 else None
+    d["backend"] = chips.public_name(d["backend"]) if d.get("backend", "").startswith("fake") else d.get("backend")
+    d["backend_label"] = "Quantum simulator" if d["backend"] == "aer_simulator" else chips.label(d["backend"])
     # keep the payload small: counts only for the 256 most frequent outcomes
     top = sorted(d["counts"].items(), key=lambda kv: -kv[1])[:256]
     d["counts"] = {str(k): v for k, v in top}
@@ -252,7 +257,7 @@ def route_plan(data):
             enc = solver.encode(problem)
         except ValueError as e:
             raise BadRequest(f"{e}; use solver 'qlns' for larger trips")
-        if kind == "fake" and enc.num_qubits > NOISY_MAX_QUBITS:
+        if kind == "chip" and enc.num_qubits > NOISY_MAX_QUBITS:
             raise BadRequest(f"{enc.num_qubits} qubits exceeds the noise-model limit of {NOISY_MAX_QUBITS}")
     return problem, meta, solver, mode, (kind, name)
 
@@ -346,7 +351,7 @@ def place_plan(data):
     mode = data.get("solver", "qaoa")
     if mode not in ("qaoa", "classical"):
         raise BadRequest("solver must be qaoa | classical")
-    if kind == "fake" and problem.n_sites > NOISY_MAX_QUBITS:
+    if kind == "chip" and problem.n_sites > NOISY_MAX_QUBITS:
         raise BadRequest(f"{problem.n_sites} sites = {problem.n_sites} qubits exceeds the noise-model limit of {NOISY_MAX_QUBITS}")
     return problem, meta, solver, mode, (kind, name)
 

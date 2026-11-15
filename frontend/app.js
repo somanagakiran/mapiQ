@@ -135,7 +135,7 @@
     const b = new maplibregl.LngLatBounds(); points.forEach((p) => b.extend([p.lng ?? p[0], p.lat ?? p[1]]));
     const wide = innerWidth > 820, open = !document.body.classList.contains("side-closed");
     const drawer = $("#drawer").classList.contains("open") ? 450 : 70;
-    map.fitBounds(b, { padding: wide ? { top: 70, bottom: 60, left: open ? 410 : 60, right: drawer } : { top: 40, bottom: innerHeight * 0.55, left: 30, right: 30 }, maxZoom: 15, duration: 800 });
+    map.fitBounds(b, { padding: wide ? { top: 70, bottom: 60, left: (open ? 410 : 60) + (innerWidth > 820 ? 78 : 0), right: drawer } : { top: 40, bottom: innerHeight * 0.55, left: 30, right: 30 }, maxZoom: 15, duration: 800 });
   }
 
   // ================================================================ my location
@@ -286,7 +286,7 @@
   // ================================================================ travel mode, tabs
   $$(".modes button").forEach((b) => b.onclick = () => { S.tp = b.dataset.tp; $$(".modes button").forEach((x) => x.classList.toggle("on", x === b)); if (S.routes.length) directions(); });
   function tab(t) {
-    S.tab = t; $$(".side-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+    S.tab = t; $$(".side-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t)); railOn(t);
     $("#tab-dirs").hidden = t !== "dirs"; $("#tab-cover").hidden = t !== "cover";
     if (document.body.classList.contains("side-closed")) setSide(true);
     paintRoutes(); paintCoverage();
@@ -297,22 +297,30 @@
   $$(".side-tabs button").forEach((b) => b.onclick = () => tab(b.dataset.tab));
 
   // ================================================================ backend status
+  let healthFails = 0, devicesLoaded = false;
+  const chipLabel = (id) => (S.health?.devices.chips || []).find((c) => c.id === id)?.label || (id === "aer_simulator" ? "Quantum simulator" : id);
   async function health() {
+    if (S.busy) return;                      // the server is busy with our own job: don't misreport it
     try {
-      const h = await getJSON(`${API}/api/health`, {}, 6000);
-      S.health = h;
+      const h = await getJSON(`${API}/api/health`, {}, 15000);
+      S.health = h; healthFails = 0;
       $("#engine").className = "engine ok"; $("#engine span").textContent = "Quantum engine on";
       $("#engine").title = `qroute ${h.qroute} · Qiskit ${h.qiskit} · Aer ${h.qiskit_aer}`;
-      const sel = $("#device"), cur = sel.value, nice = (f) => f.replace("Fake", "IBM ");
-      sel.innerHTML = `<option value="aer">Quantum simulator (ideal)</option>` +
-        h.devices.fake.map((f) => `<option value="fake:${f}">${nice(f)} (real noise model)</option>`).join("") +
-        `<option value="ibm"${h.devices.ibm ? "" : " disabled"}>Real IBM Quantum computer${h.devices.ibm ? "" : " (not set up on server)"}</option>`;
+      if (devicesLoaded) return;
+      devicesLoaded = true;
+      const sel = $("#device"), cur = store.get("mapiq_device", sel.value);
+      sel.innerHTML = `<option value="aer">Quantum simulator (ideal, no noise)</option>` +
+        `<optgroup label="Real IBM chips: layout and measured errors">` +
+        h.devices.chips.map((c) => `<option value="chip:${c.id}">${c.label} · ${c.qubits} qubits</option>`).join("") + `</optgroup>` +
+        `<option value="ibm"${h.devices.ibm ? "" : " disabled"}>Live IBM Quantum computer${h.devices.ibm ? "" : " (connect your IBM account on the server)"}</option>`;
       if ([...sel.options].some((o) => o.value === cur && !o.disabled)) sel.value = cur;
-      $("#chipSelect").innerHTML = h.devices.fake.map((f) => `<option value="${f}">${nice(f)}</option>`).join("");
+      $("#chipSelect").innerHTML = h.devices.chips.map((c) => `<option value="${c.id}">${c.label} · ${c.qubits} qubits · calibrated ${c.calibrated}</option>`).join("");
     } catch {
+      if (++healthFails < 2 && S.health) return;   // one slow answer is not "offline"
       S.health = null; $("#engine").className = "engine bad"; $("#engine span").textContent = "Quantum engine offline";
     }
   }
+  $("#device").onchange = (e) => store.set("mapiq_device", e.target.value);
   $("#settingsBtn").onclick = () => { $("#menu").hidden = true; $("#apiUrl").value = API; $("#settings").showModal(); };
   $("#saveApi").onclick = () => { const v = $("#apiUrl").value.trim().replace(/\/$/, ""); if (v) { API = v; store.set("mapiq_api", v); health(); } };
   $("#menuBtn").onclick = (e) => { e.stopPropagation(); $("#menu").hidden = !$("#menu").hidden; };
@@ -364,6 +372,7 @@
   }
   const qaoaParams = () => ({ reps: +$("#reps").value, shots: +$("#shots").value, restarts: +$("#restarts").value });
   async function runJob(path, body, title) {
+    S.busy = true;
     $("#prog").hidden = false; $("#progTitle").textContent = title; $("#progSub").textContent = "starting…"; stepUI("encode");
     const { job_id } = await post(path, body);
     const t0 = performance.now(); let lastLen = 0;
@@ -381,7 +390,7 @@
         if (j.status === "done") { stepUI("all"); return j.result; }
         if (j.status === "error") throw new Error(j.error);
       }
-    } finally { $("#prog").hidden = true; }
+    } finally { $("#prog").hidden = true; S.busy = false; }
   }
   $("#prog").onclick = () => openDrawer();
 
@@ -649,7 +658,7 @@
   }
   // ================================================================ quantum details drawer
   function openDrawer() { $("#drawer").classList.add("open"); if (S.drawerRes) renderDrawer(S.drawerRes); }
-  $("#drawerClose").onclick = () => $("#drawer").classList.remove("open");
+  $("#drawerClose").onclick = () => { $("#drawer").classList.remove("open"); railOn(S.tab); };
   $$(".dtabs button").forEach((b) => b.onclick = () => {
     $$(".dtabs button").forEach((x) => x.classList.toggle("on", x === b));
     $$(".dpane").forEach((p) => p.classList.toggle("on", p.id === "d-" + b.dataset.dt));
@@ -680,15 +689,15 @@
       compare(r); return;
     }
     const c = q.circuit_stats.compiled, noisy = !q.execution_check.consistent;
-    ov.innerHTML = `<p class="explain">There are <b>${q.encoding.valid_solutions.toLocaleString()}</b> possible ${r.kind === "route" ? "stop orders" : "plans"}. MapiQ encoded them into <b>${q.encoding.num_qubits} qubits</b>, trained a QAOA circuit, and measured it <b>${q.shots.toLocaleString()} times</b> on <b>${esc(q.backend.replace("fake_", "IBM ").replace("aer_simulator", "the quantum simulator"))}</b>.</p>
+    ov.innerHTML = `<p class="explain">There are <b>${q.encoding.valid_solutions.toLocaleString()}</b> possible ${r.kind === "route" ? "stop orders" : "plans"}. MapiQ encoded them into <b>${q.encoding.num_qubits} qubits</b>, trained a QAOA circuit, and measured it <b>${q.shots.toLocaleString()} times</b> on <b>${esc(q.backend === "aer_simulator" ? "the quantum simulator" : (q.backend_label || chipLabel(q.backend)) + (q.job_id ? "" : " (simulated with this real chip's measured noise)"))}</b>.</p>
       <div class="kpis">${kpi("Best answer measured", pct(q.optimal_rate), `of ${q.shots.toLocaleString()} shots`)}${kpi("Random guess", pct(q.random_optimal_probability), "chance of picking it blindly")}
       ${kpi("Better than random", `${fmt(q.amplification, 1)}×`, `ideal circuit: ${fmt(q.ideal_amplification, 1)}×`, q.amplification > 1.5 ? "good" : q.amplification >= 1 ? "warn" : "bad")}
       ${kpi("Exact check", sol.is_optimal ? "Best" : "Close", sol.is_optimal ? "matches the exact solver" : "not the exact best", sol.is_optimal ? "good" : "warn")}
       ${kpi("Valid answers", pct(q.valid_rate, 0), "of all shots")}${kpi("Two-qubit gates", c.two_qubit_gates, `depth ${c.depth}`)}</div>
       ${noisy ? `<p class="explain warn">The measured results differ from the ideal circuit by <b>${fmt(q.execution_check.z_score, 1)} standard errors</b>. That is hardware noise, normal for today's quantum processors.</p>` : `<p class="explain">The measured results match the ideal circuit (statistical check passed, z = ${fmt(q.execution_check.z_score, 1)}).</p>`}
-      ${q.backend !== "aer_simulator" ? `<button class="btn sm" id="toChip"><svg class="i"><use href="#i-chip"/></svg>See it run on the processor</button>` : ""}
+      ${q.backend !== "aer_simulator" ? `<button class="btn sm" id="toChip"><svg class="i"><use href="#i-chip"/></svg>Watch it run on ${esc(q.backend_label || "the chip")}</button>` : ""}
       <p class="tiny">${esc(r.distance_source || r.travel_source || "")} · qroute ${esc(r.versions?.qroute || "")}</p>`;
-    $("#toChip")?.addEventListener("click", () => { const f = (S.health?.devices.fake || []).find((n) => n.toLowerCase().replace("fake", "fake_") === q.backend); if (f) $("#chipSelect").value = f; openView("chip"); });
+    $("#toChip")?.addEventListener("click", () => { $("#chipSelect").value = q.backend; openView("chip"); });
     $("#trainNote").textContent = `${q.history.length} circuit runs while training (multi-start COBYLA, CVaR objective). Final angles γ = [${q.parameters.gammas.map((x) => fmt(x, 3)).join(", ")}], β = [${q.parameters.betas.map((x) => fmt(x, 3)).join(", ")}].`;
     const L = q.circuit_stats.logical;
     $("#circuitBody").className = ""; $("#circuitBody").innerHTML = `<div class="kpis">${kpi("Qubits", q.encoding.num_qubits, q.encoding.name + " encoding")}${kpi("Two-qubit gates", c.two_qubit_gates, `${L.two_qubit_gates} before compiling`)}${kpi("Depth", c.depth, "after compiling")}${kpi("Physical qubits", q.physical_qubits?.length ? q.physical_qubits.join(", ") : "–", q.physical_qubits?.length ? "on the processor" : "simulator")}</div>
@@ -914,8 +923,8 @@
     const unit = m === "readout_error" ? (v) => (v * 100).toFixed(2) + "%" : (v) => v.toFixed(0) + " µs";
     $("#legLo").textContent = `best ${worseHigh ? unit(lo) : unit(hi)}`; $("#legHi").textContent = `worst ${worseHigh ? unit(hi) : unit(lo)}`;
     $("#legRamp").style.background = `linear-gradient(90deg, ${ramp(0)}, ${ramp(.5)}, ${ramp(1)})`;
-    $("#chipTitle").textContent = `${c.name} · ${c.num_qubits} qubits`;
-    $("#chipLead").innerHTML = `${c.fake ? "Real calibration snapshot of this IBM processor, shipped with <code>qiskit-ibm-runtime</code>" : "Latest IBM calibration"}${c.calibrated ? `, taken <b>${esc(c.calibrated.slice(0, 10))}</b>` : ""}. Native gates <code>${esc(c.basis_gates.join(", "))}</code>. ` +
+    $("#chipTitle").textContent = `${c.label} · ${c.num_qubits} qubits`;
+    $("#chipLead").innerHTML = `${c.live ? "Live calibration of this IBM processor" : `Real layout and measured error rates of <b>${esc(c.label)}</b> (${esc(c.name)})`}${c.calibrated ? `, calibrated <b>${esc(c.calibrated.slice(0, 10))}</b>` : ""}. ${c.live ? "" : "Runs here are simulated with this chip's own noise; connect an IBM Quantum account to run on the live chip. "} Native gates <code>${esc(c.basis_gates.join(", "))}</code>. ` +
       (rep ? "Press play to replay <b>your compiled circuit</b> gate by gate on the qubits it actually used." : "Run a route or coverage plan on this processor's noise model to replay your circuit on it.");
     $("#replayBar").hidden = !rep;
     if (rep) { $("#rScrub").max = rep.layers.length - 1; $("#rScrub").value = R.layer; }
@@ -991,7 +1000,7 @@
   function renderLedger() {
     const rows = $("#hwOnly").checked ? ledgerRows.filter((r) => r.device_kind === "ibm") : ledgerRows;
     $("#ledgerBody").innerHTML = rows.length ? `<table class="t"><thead><tr><th>Time (UTC)</th><th>Task</th><th>Ran on</th><th>Qubits</th><th>Result</th><th>Best answer measured</th><th>vs random</th><th>2-qubit gates</th><th>Noise check</th><th>IBM job</th></tr></thead><tbody>` +
-      rows.map((r) => `<tr class="${r.device_kind === "ibm" ? "hl" : ""}"><td class="n">${esc(r.time.replace("T", " ").slice(0, 19))}</td><td>${r.kind === "route" ? "Stop order" : "Coverage"} · ${esc(r.size)}</td><td>${esc(String(r.backend).replace("fake_", "IBM ").replace(" (noise model)", ""))}</td><td class="n">${r.qubits ?? "–"}</td>
+      rows.map((r) => `<tr class="${r.device_kind === "ibm" ? "hl" : ""}"><td class="n">${esc(r.time.replace("T", " ").slice(0, 19))}</td><td>${r.kind === "route" ? "Stop order" : "Coverage"} · ${esc(r.size)}</td><td>${esc(chipLabel(String(r.backend)))}${r.device_kind === "chip" ? ' <small class="muted">(chip noise)</small>' : ""}</td><td class="n">${r.qubits ?? "–"}</td>
         <td class="n">${r.unit === "km" ? fmt(r.value) + " km" : pct(r.value)}${r.optimal ? " ✓" : ""}</td><td class="n">${r.optimal_rate !== undefined ? pct(r.optimal_rate) : "–"}</td><td class="n">${r.amplification !== undefined ? fmt(r.amplification, 1) + "×" : "–"}</td>
         <td class="n">${r.two_qubit_gates ?? "–"}</td><td>${r.execution_check === undefined ? "–" : r.execution_check ? "passed" : "noise"}</td><td class="n">${esc(r.ibm_job_id || "–")}</td></tr>`).join("") + "</tbody></table>"
       : `<p class="muted">No runs yet${$("#hwOnly").checked ? " on real hardware" : ""}.</p>`;
@@ -1003,9 +1012,17 @@
   };
 
   // ================================================================ views
-  function openView(v) { $("#menu").hidden = true; $$(".view").forEach((el) => { el.hidden = el.id !== `view-${v}`; }); if (v === "chip") openChip(); if (v === "ledger") loadLedger(); }
+  function railOn(k) { $$(".rail button").forEach((b) => b.classList.toggle("on", b.dataset.rail === k)); }
+  function closeViews() { $$(".view").forEach((el) => { el.hidden = true; }); stopReplay(); }
+  function openView(v) { $("#menu").hidden = true; $$(".view").forEach((el) => { el.hidden = el.id !== `view-${v}`; }); railOn(v); if (v === "chip") openChip(); if (v === "ledger") loadLedger(); }
+  $$(".rail button").forEach((b) => b.onclick = () => {
+    const k = b.dataset.rail;
+    if (k === "dirs" || k === "cover") { closeViews(); tab(k); return; }
+    if (k === "quantum") { closeViews(); openDrawer(); railOn(k); return; }
+    openView(k);
+  });
   $$("[data-view]").forEach((b) => b.onclick = () => openView(b.dataset.view));
-  $$("[data-close]").forEach((b) => b.onclick = () => { b.closest(".view").hidden = true; stopReplay(); });
+  $$("[data-close]").forEach((b) => b.onclick = () => { closeViews(); railOn(S.tab); });
 
   // ================================================================ boot
   window.__mapiq = { map, S, D };

@@ -65,13 +65,22 @@
     <span class="engine" id="engine" title="Quantum engine status"><i></i><span>connecting…</span></span>
     <button class="iconbtn" id="menuBtn" aria-label="More" title="More"><svg class="i"><use href="#i-gear"/></svg></button>
     <div class="menu" id="menu" hidden>
-      <button data-view="chip"><svg class="i"><use href="#i-chip"/></svg>Quantum processor</button>
+      <button data-view="chip"><svg class="i"><use href="#i-chip"/></svg>IBM quantum chips</button>
       <button data-view="ledger"><svg class="i"><use href="#i-history"/></svg>Run history</button>
       <button data-view="method"><svg class="i"><use href="#i-info"/></svg>How MapiQ works</button>
       <hr><button id="settingsBtn"><svg class="i"><use href="#i-gear"/></svg>Settings</button>
     </div>
   </div>
 </header>
+
+<nav class="rail" id="rail" aria-label="Main">
+  <button class="on" data-rail="dirs"><svg class="i"><use href="#i-dirs"/></svg><span>Directions</span></button>
+  <button data-rail="cover"><svg class="i"><use href="#i-amb"/></svg><span>Coverage</span></button>
+  <button data-rail="quantum"><svg class="i"><use href="#i-atom"/></svg><span>Quantum</span></button>
+  <button data-rail="chip"><svg class="i"><use href="#i-chip"/></svg><span>IBM chips</span></button>
+  <button data-rail="ledger"><svg class="i"><use href="#i-history"/></svg><span>History</span></button>
+  <button data-rail="method"><svg class="i"><use href="#i-info"/></svg><span>About</span></button>
+</nav>
 
 <div id="map" role="region" aria-label="Map"></div>
 
@@ -250,7 +259,7 @@
 
 <!-- ============================================================ full-page views -->
 <section class="view" id="view-chip" hidden>
-  <header class="vhead"><button class="iconbtn plain" data-close aria-label="Back"><svg class="i"><use href="#i-left"/></svg></button><h2 id="chipTitle">Quantum processor</h2></header>
+  <header class="vhead"><button class="iconbtn plain" data-close aria-label="Back"><svg class="i"><use href="#i-left"/></svg></button><h2 id="chipTitle">IBM quantum chips</h2></header>
   <div class="vbody">
     <p class="lead" id="chipLead"></p>
     <div class="row gap wrap" style="margin-bottom:12px">

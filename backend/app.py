@@ -66,7 +66,7 @@ def create_app() -> Flask:
         return jsonify({"success": True, "version": VERSION, "qroute": qroute.__version__,
                         "qiskit": qiskit.__version__, "qiskit_aer": qiskit_aer.__version__,
                         "qiskit_ibm_runtime": runtime,
-                        "devices": {"aer": True, "fake": chips.available_fake_devices(),
+                        "devices": {"aer": True, "chips": [{k: v for k, v in c.items() if k != "cls"} for c in chips.available_chips()],
                                     "ibm": bool(runtime) and service.ibm_configured()},
                         "limits": {"stops": service.MAX_STOPS, "sites": service.MAX_SITES,
                                    "noisy_qubits": service.NOISY_MAX_QUBITS}})
@@ -103,13 +103,14 @@ def create_app() -> Flask:
 
     @app.get("/api/chips/<name>")
     def chip(name):
-        if name in chips.available_fake_devices():
+        if chips.model_class(name) is not None:
             backend = chips.fake_backend(name)
         elif name.startswith("ibm_") and service.ibm_configured():
             backend = service.ibm_service().backend(name)
         else:
             raise service.BadRequest(f"unknown device {name!r}")
-        return jsonify(sanitize({"success": True, "fake": name.startswith("Fake"), **chips.chip_data(backend)}))
+        live = not (chips.model_class(name) is not None)
+        return jsonify(sanitize({"success": True, "live": live, **chips.chip_data(backend)}))
 
     @app.get("/api/ledger")
     def get_ledger():

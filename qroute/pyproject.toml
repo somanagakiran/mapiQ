@@ -9,7 +9,7 @@ description = "QAOA for vehicle routing and facility placement on Qiskit 2.x: qu
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
-authors = [{ name = "qroute contributors" }]
+authors = [{ name = "PRATTIPATI SOMA NAGA KIRAN" }]
 keywords = ["qiskit", "qaoa", "quantum computing", "optimization", "vehicle routing", "facility location", "tsp"]
 classifiers = [
   "Development Status :: 3 - Alpha",

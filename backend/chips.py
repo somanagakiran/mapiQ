@@ -51,6 +51,14 @@ def heavy_hex_layout(num_qubits: int, edges) -> dict:
             pa, pc = long_rows[ra].index(a), long_rows[rc].index(c)
             links[ra].append((rc, pa - pc))
             links[rc].append((ra, pc - pa))
+    square = not bridges
+    if square:   # e.g. square-lattice chips: rows are joined directly, not via bridge qubits
+        for a in range(num_qubits):
+            for b in adj[a]:
+                if a in row_of and b in row_of and row_of[b] == row_of[a] + 1:
+                    ra, rb = row_of[a], row_of[b]
+                    links[ra].append((rb, long_rows[ra].index(a) - long_rows[rb].index(b)))
+                    links[rb].append((ra, long_rows[rb].index(b) - long_rows[ra].index(a)))
     queue = deque([0])
     while queue:
         r = queue.popleft()
@@ -61,7 +69,7 @@ def heavy_hex_layout(num_qubits: int, edges) -> dict:
     pos = {}
     for i, r in enumerate(long_rows):
         for j, q in enumerate(r):
-            pos[q] = (offset.get(i, 0) + j, 2 * i)
+            pos[q] = (offset.get(i, 0) + j, (1 if square else 2) * i)
     for b in bridges:
         nbrs = [n for n in adj[b] if n in pos]
         if nbrs:
@@ -84,20 +92,59 @@ def _fake_backend(name: str):
     return cls()
 
 
-FAKE_DEVICES = ["FakeTorino", "FakeFez", "FakeMarrakesh", "FakeSherbrooke", "FakeBrisbane", "FakeKyiv"]
+# Real IBM processors whose topology and calibration ship with qiskit-ibm-runtime
+# (newest calibrations first).  Runs on them are simulated with the chip's
+# measured error rates; live runs need an IBM Quantum account (device "ibm").
+CHIP_MODELS = ["FakePittsburgh", "FakeKingston", "FakeBoston", "FakeAachen", "FakeMiami", "FakeBerlin",
+               "FakeStrasbourg", "FakeBrussels", "FakeNighthawk", "FakeTorino", "FakeFez", "FakeMarrakesh",
+               "FakeSherbrooke", "FakeBrisbane", "FakeKyiv", "FakeQuebec", "FakeKawasaki", "FakeCusco"]
 
 
-def available_fake_devices() -> list:
+def public_name(name: str) -> str:
+    """'fake_torino' / 'FakeTorino' -> 'ibm_torino' (the real processor's name)."""
+    n = name[4:] if name.lower().startswith("fake") else name
+    n = n.lstrip("_").replace("V2", "")
+    return n if n.startswith("ibm_") else "ibm_" + n.lower()
+
+
+def label(name: str) -> str:
+    return "IBM " + public_name(name)[4:].replace("_", " ").title()
+
+
+@lru_cache(maxsize=1)
+def available_chips() -> list:
     try:
         from qiskit_ibm_runtime import fake_provider
     except ImportError:
         return []
-    return [n for n in FAKE_DEVICES if hasattr(fake_provider, n)]
+    out = []
+    for cls in CHIP_MODELS:
+        if not hasattr(fake_provider, cls):
+            continue
+        b = fake_backend_cls(cls)
+        props = b.properties()
+        out.append({"id": public_name(cls), "label": label(cls), "qubits": b.num_qubits,
+                    "calibrated": props.last_update_date.date().isoformat() if props else None, "cls": cls})
+    return out
 
 
-@lru_cache(maxsize=8)
-def fake_backend(name: str):
-    return _fake_backend(name)
+def model_class(chip_id: str):
+    for c in available_chips():
+        if c["id"] == chip_id or c["cls"] == chip_id:
+            return c["cls"]
+    return None
+
+
+@lru_cache(maxsize=24)
+def fake_backend_cls(cls: str):
+    return _fake_backend(cls)
+
+
+def fake_backend(chip_id: str):
+    cls = model_class(chip_id)
+    if cls is None:
+        raise ValueError(f"unknown IBM processor {chip_id!r}")
+    return fake_backend_cls(cls)
 
 
 def chip_data(backend) -> dict:
@@ -133,7 +180,7 @@ def chip_data(backend) -> dict:
     ro = sorted(q["readout_error"] for q in qubits if q["readout_error"] is not None)
     t1 = sorted(q["t1_us"] for q in qubits if q["t1_us"] is not None)
     med = lambda v: v[len(v) // 2] if v else None  # noqa: E731
-    return {"name": backend.name, "num_qubits": n, "two_qubit_gate": gate2,
+    return {"name": public_name(backend.name), "label": label(backend.name), "num_qubits": n, "two_qubit_gate": gate2,
             "basis_gates": sorted(g for g in target.operation_names if g not in ("for_loop", "if_else", "switch_case", "while_loop")),
             "calibrated": calibrated, "qubits": qubits, "edges": edges,
             "median": {"two_qubit_error": med(errs), "readout_error": med(ro), "t1_us": med(t1)}}
