@@ -5,8 +5,8 @@ Thanks for your interest! Bug reports, new encodings, mixers, problem types and 
 ## Development setup
 
 ```bash
-git clone https://github.com/<your-github-user>/quantum-maps-pro
-cd quantum-maps-pro/qroute
+git clone https://github.com/<your-github-user>/wipilo-maps
+cd wipilo-maps/qroute
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 pytest -q

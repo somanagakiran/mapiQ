@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Wipilo Maps">
+  <defs>
+    <linearGradient id="wp-route" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <radialGradient id="wp-qubit" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#bbf7d0"/>
+      <stop offset="0.55" stop-color="#34d399"/>
+      <stop offset="1" stop-color="#059669"/>
+    </radialGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="#0a0f1c"/>
+  <!-- the W is a route through four stops -->
+  <path d="M12 19 L21 46 L32 26 L43 46 L50 25" fill="none" stroke="url(#wp-route)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="12" cy="19" r="3.4" fill="#0a0f1c" stroke="#3b82f6" stroke-width="2.4"/>
+  <circle cx="21" cy="46" r="2.6" fill="#e2e8f0"/>
+  <circle cx="32" cy="26" r="2.6" fill="#e2e8f0"/>
+  <circle cx="43" cy="46" r="2.6" fill="#e2e8f0"/>
+  <!-- destination: a qubit with its orbit -->
+  <ellipse cx="50" cy="17" rx="9.5" ry="3.6" fill="none" stroke="#34d399" stroke-opacity=".55" stroke-width="1.6" transform="rotate(-28 50 17)"/>
+  <circle cx="50" cy="17" r="5" fill="url(#wp-qubit)"/>
+</svg>

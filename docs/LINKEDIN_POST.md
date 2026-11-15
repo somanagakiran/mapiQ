@@ -6,7 +6,7 @@
 
 I spent the last weeks building a quantum computing project, and I measured everything, including where quantum loses.
 
-**Quantum Maps Pro** plans delivery routes and decides where to place ambulance stations, using QAOA on Qiskit 2. It runs on simulators, on noise models of real IBM processors, and on real IBM Quantum hardware. Every answer is checked against an exact classical solver.
+**Wipilo Maps** plans delivery routes and decides where to place ambulance stations, using QAOA on Qiskit 2. It runs on simulators, on noise models of real IBM processors, and on real IBM Quantum hardware. Every answer is checked against an exact classical solver.
 
 What I learned:
 

@@ -166,6 +166,40 @@ def _quantum_payload(res, enc_qubits) -> dict:
     return d
 
 
+SKIP_OPS = {"barrier", "delay"}
+
+
+def execution_replay(isa, backend, max_layers: int = 2500) -> Optional[dict]:
+    """The compiled circuit as layers of gates on *physical* qubits, plus the
+    estimated success probability (ESP): the product of (1 - error) of every
+    gate and measurement, taken from the backend's calibration."""
+    if backend is None or isa is None:
+        return None
+    from qiskit.converters import circuit_to_dag
+    target = backend.target
+    layers, esp, counts = [], 1.0, {}
+    for layer in circuit_to_dag(isa).layers():
+        ops = []
+        for node in layer["graph"].op_nodes():
+            name = node.op.name
+            if name in SKIP_OPS:
+                continue
+            qs = [isa.find_bit(q).index for q in node.qargs]
+            ops.append([name, qs])
+            counts[name] = counts.get(name, 0) + 1
+            try:
+                props = target[name].get(tuple(qs))
+                if props is not None and props.error is not None:
+                    esp *= max(0.0, 1.0 - props.error)
+            except KeyError:
+                pass
+        if ops:
+            layers.append(ops)
+        if len(layers) >= max_layers:
+            break
+    return {"layers": layers, "esp": esp, "gate_counts": counts, "truncated": len(layers) >= max_layers}
+
+
 def _diagram(solver, enc) -> Optional[str]:
     try:
         qc = solver.bind(solver.ansatz(enc, measure=False), [0.5] * solver.reps, [0.5] * solver.reps)
@@ -250,7 +284,8 @@ def run_route(data, progress: Optional[Callable] = None) -> dict:
         enc = solver.encode(problem)
         sampler, backend = make_sampler(kind, name, enc.num_qubits)
         res = solver.solve(problem, sampler=sampler, progress=emit)
-        quantum = _only_ibm_job({"type": "qaoa", **_quantum_payload(res, enc.num_qubits), "diagram": _diagram(solver, enc)}, kind)
+        quantum = _only_ibm_job({"type": "qaoa", **_quantum_payload(res, enc.num_qubits), "diagram": _diagram(solver, enc),
+                                  "replay": execution_replay(res.isa_circuit, backend)}, kind)
         route, cost = res.solution, res.objective
     else:
         sampler, backend = make_sampler(kind, name, 5)
@@ -330,7 +365,8 @@ def run_place(data, progress: Optional[Callable] = None) -> dict:
         enc = solver.encode(problem)
         sampler, backend = make_sampler(kind, name, enc.num_qubits)
         res = solver.solve(problem, sampler=sampler, progress=emit)
-        quantum = _only_ibm_job({"type": "qaoa", **_quantum_payload(res, enc.num_qubits), "diagram": _diagram(solver, enc)}, kind)
+        quantum = _only_ibm_job({"type": "qaoa", **_quantum_payload(res, enc.num_qubits), "diagram": _diagram(solver, enc),
+                                  "replay": execution_replay(res.isa_circuit, backend)}, kind)
         sites = res.solution
     T = problem.travel[:, sites]
     nearest = T.argmin(axis=1)

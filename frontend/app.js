@@ -1,4 +1,4 @@
-/* Quantum Maps Pro v4 — frontend
+/* Wipilo Maps v4.1 — frontend
  * API: POST /api/route | /api/place -> poll /api/jobs/<id>; /api/chips/<name>; /api/ledger
  */
 (() => {
@@ -68,8 +68,18 @@
 
   // ================================================================ theme + map
   const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
-  const styleUrl = () => `https://tiles.openfreemap.org/styles/${dark() ? "dark" : "positron"}`;
   const savedTheme = store.get("qmp_theme"); if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+  // OpenFreeMap vector styles (OpenStreetMap data, no API key)
+  let mapStyle = store.get("qmp_style") || (dark() ? "dark" : "liberty");
+  const styleUrl = (k = mapStyle) => `https://tiles.openfreemap.org/styles/${k}`;
+  const darkMap = () => mapStyle === "dark";
+  function setMapStyle(k, remember = true) {
+    if (k === mapStyle) return;
+    mapStyle = k; if (remember) store.set("qmp_style", k);
+    $("#mapStyle").value = k;
+    // diff:false -> full reload, so "style.load" fires and our layers are re-added
+    map.setStyle(styleUrl(), { diff: false });
+  }
 
   const map = new maplibregl.Map({
     container: "map", style: styleUrl(), center: [78.47, 17.405], zoom: 11.5, pitch: 45, bearing: -12,
@@ -81,12 +91,14 @@
     const before = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
     if (map.getSource("openmaptiles") && !map.getLayer("qmp-3d")) {
       map.addLayer({ id: "qmp-3d", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 13.5,
-        paint: { "fill-extrusion-color": dark() ? "#1a2233" : "#d5dbe6", "fill-extrusion-opacity": 0.75,
+        paint: { "fill-extrusion-color": darkMap() ? "#1b2438" : "#dfe3ea", "fill-extrusion-opacity": darkMap() ? 0.85 : 0.7,
           "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8], "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0] } }, before);
     }
     const empty = { type: "FeatureCollection", features: [] };
-    for (const id of ["route", "links", "demand", "vehicle"]) if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: empty });
-    const accent = cssv("--route");
+    for (const id of ["route", "ghosts", "links", "demand", "drive-done", "drive-ahead"]) if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: empty });
+    const accent = darkMap() ? "#5ea2ff" : "#1f6feb";
+    map.addLayer({ id: "ghosts", type: "line", source: "ghosts", layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#a78bfa", "line-width": 3, "line-opacity": ["get", "o"], "line-offset": ["get", "off"] } });
     map.addLayer({ id: "links", type: "line", source: "links", paint: { "line-color": cssv("--muted"), "line-width": 1, "line-opacity": 0.45, "line-dasharray": [2, 2] } });
     map.addLayer({ id: "route-glow", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": accent, "line-width": 12, "line-opacity": 0.18, "line-blur": 6 } });
     map.addLayer({ id: "route-line", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" },
@@ -95,12 +107,19 @@
       "circle-radius": ["interpolate", ["linear"], ["get", "w"], 0, 3, 1, 13],
       "circle-color": ["match", ["get", "state"], "covered", cssv("--good"), "uncovered", cssv("--bad"), cssv("--faint")],
       "circle-opacity": 0.55, "circle-stroke-width": 1, "circle-stroke-color": cssv("--panel-solid") } });
-    map.addLayer({ id: "vehicle", type: "circle", source: "vehicle", paint: { "circle-radius": 7, "circle-color": "#fff", "circle-stroke-width": 4, "circle-stroke-color": accent } });
+    // drive mode: travelled part grey, road ahead bright with glow
+    map.addLayer({ id: "drive-done", type: "line", source: "drive-done", layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#6b7280", "line-width": 7, "line-opacity": 0.7 } });
+    map.addLayer({ id: "drive-glow", type: "line", source: "drive-ahead", layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#3b82f6", "line-width": 22, "line-opacity": 0.25, "line-blur": 8 } });
+    map.addLayer({ id: "drive-ahead", type: "line", source: "drive-ahead", layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#4f9dff", "line-width": 9 } });
     redrawMapData();
+    if (D.active) D.paintRoute(true);
   }
   map.on("style.load", addLayers);
   map.on("click", (e) => {
-    if (S.view !== "map") return;
+    if (S.view !== "map" || D.active) return;
     if (S.mode === "route") addStop({ lat: e.lngLat.lat, lng: e.lngLat.lng }, true);
     else addSite({ lat: e.lngLat.lat, lng: e.lngLat.lng, name: "Custom site" });
   });
@@ -113,12 +132,34 @@
 
   function setTheme(t) {
     document.documentElement.dataset.theme = t; store.set("qmp_theme", t);
-    map.setStyle(styleUrl());
+    if (t === "dark" && mapStyle !== "dark") setMapStyle("dark");
+    if (t === "light" && mapStyle === "dark") setMapStyle("liberty");
     Object.values(S.charts).forEach((c) => c.destroy()); S.charts = {};
     if (S.result) renderConsole(S.result);
     if (S.view === "chip" && S.chip) drawChip();
   }
   $("#themeBtn").onclick = () => setTheme(dark() ? "light" : "dark");
+  $("#mapStyle").value = mapStyle;
+  $("#mapStyle").onchange = (e) => setMapStyle(e.target.value);
+
+  // ---------------------------------------------------------------- collapsible panels
+  function setPanel(side, open) {
+    $(`#${side}Panel`).classList.toggle("collapsed", !open);
+    $(`#open${side === "left" ? "Left" : "Right"}`).hidden = open;
+    document.body.classList.toggle(`${side}-closed`, !open);
+    store.set(`qmp_${side}`, open ? "1" : "0");
+  }
+  $("#closeLeft").onclick = () => setPanel("left", false);
+  $("#closeRight").onclick = () => setPanel("right", false);
+  $("#openLeft").onclick = () => setPanel("left", true);
+  $("#openRight").onclick = () => setPanel("right", true);
+  if (store.get("qmp_left") === "0") setPanel("left", false);
+  if (store.get("qmp_right") === "0") setPanel("right", false);
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest("input, select, textarea") || D.active) return;
+    if (e.key === "[") setPanel("left", $("#leftPanel").classList.contains("collapsed"));
+    if (e.key === "]") setPanel("right", $("#rightPanel").classList.contains("collapsed"));
+  });
   $("#tiltBtn").onclick = () => map.easeTo({ pitch: map.getPitch() > 10 ? 0 : 50, bearing: map.getPitch() > 10 ? 0 : -12, duration: 700 });
 
   function setSource(id, features) { const s = map.getSource(id); if (s) s.setData({ type: "FeatureCollection", features }); }
@@ -148,6 +189,7 @@
     $$(".seg [data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
     $$("[data-for]").forEach((el) => { el.hidden = el.dataset.for !== m; });
     S.stopMarkers.forEach((mk) => mk.getElement().style.display = m === "route" ? "" : "none");
+    $("#ghostBtn").hidden = $("#driveBtn").hidden = m !== "route";
     S.siteMarkers.forEach((mk) => mk.getElement().style.display = m === "place" ? "" : "none");
     stopAnim(); S.result = null; resetConsole(); redrawMapData(); updateRunState();
   }
@@ -157,7 +199,8 @@
     S.view = v;
     $$(".views button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
     $$(".view").forEach((el) => { el.hidden = el.id !== `view-${v}`; });
-    if (v === "chip") openChip();
+    if (v === "chip") { const f = (S.health?.devices.fake || []).find((n) => n.toLowerCase().replace("fake", "fake_") === S.lastDevice); if (f) $("#chipSelect").value = f; openChip(); }
+    else stopReplay();
     if (v === "ledger") loadLedger();
   }
   $$(".views button").forEach((b) => b.onclick = () => setView(b.dataset.view));
@@ -221,7 +264,8 @@
     if (!pts.length) return;
     const b = new maplibregl.LngLatBounds(); pts.forEach((p) => b.extend([p.lng, p.lat]));
     const wide = innerWidth > 860;
-    map.fitBounds(b, { padding: wide ? { top: 80, bottom: 60, left: 400, right: 460 } : 40, maxZoom: 14, duration: 900 });
+    const L = $("#leftPanel").classList.contains("collapsed") ? 50 : 400, R = $("#rightPanel").classList.contains("collapsed") ? 50 : 460;
+    map.fitBounds(b, { padding: wide ? { top: 80, bottom: 70, left: L, right: R } : 40, maxZoom: 14, duration: 900 });
   }
 
   // search
@@ -488,11 +532,13 @@
     S.result = r;
     const q = r.quantum;
     if (q?.physical_qubits?.length && q.backend) S.physical[q.backend] = q.physical_qubits;
+    if (q?.replay && q.backend) { S.replays[q.backend] = { ...q.replay, measured: q.optimal_rate, ideal: q.ideal_optimal_probability }; S.lastDevice = q.backend; }
     if (r.kind === "route") {
       const pts = r.solution.route.map((i) => r.stops[i]);
       S.routeStraight = false;
       try { S.routeCoords = await osrmGeometry(pts); } catch { S.routeCoords = pts.map((p) => [p.lng, p.lat]); S.routeStraight = true; }
       renderStops(); fitTo(pts); $("#driveBtn").disabled = false;
+      S.showGhosts = false; $("#ghostBtn").classList.remove("on"); $("#ghostBtn").disabled = true; loadGhosts(r);
     } else { renderSites(); fitTo([...r.sites, ...r.demand]); }
     redrawMapData(); renderConsole(r);
   }
@@ -510,6 +556,7 @@
     $("#circuitBody").innerHTML = "Run QAOA to see the circuit."; $("#circuitBody").className = "empty";
     $("#compareBody").innerHTML = "Run something to compare against classical solvers."; $("#compareBody").className = "empty";
     $("#driveBtn").disabled = true; pipe("none"); note("idle");
+    S.ghostFeatures = []; S.showGhosts = false; $("#ghostBtn").disabled = true; $("#ghostBtn").classList.remove("on"); setSource("ghosts", []);
     if (S.mode === "place") renderSites();
   }
   const kpi = (k, v, s = "", cls = "") => `<div class="kpi ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
@@ -559,7 +606,7 @@
     h += `<div class="hint">${esc(r.distance_source || r.travel_source || "")}${S.mode === "place" && S.placeSource ? " · " + esc(S.placeSource) : ""}</div>`;
     h += `<div class="row" style="margin-top:10px"><button class="btn sm" id="dlJson"><svg class="i"><use href="#i-dl"/></svg>Report (JSON)</button>${q?.backend && q.backend !== "aer_simulator" ? `<button class="btn sm ghost" id="seeChip"><svg class="i"><use href="#i-chip"/></svg>See qubits on chip</button>` : ""}</div>`;
     $("#resultBody").innerHTML = h;
-    $("#dlJson").onclick = () => download(`quantum-maps-${r.kind}-${r.ledger?.id || "run"}.json`, JSON.stringify(r, null, 2), "application/json");
+    $("#dlJson").onclick = () => download(`wipilo-${r.kind}-${r.ledger?.id || "run"}.json`, JSON.stringify(r, null, 2), "application/json");
     if ($("#seeChip")) $("#seeChip").onclick = () => { const f = (S.health?.devices.fake || []).find((n) => n.toLowerCase().replace("fake", "fake_") === q.backend); if (f) $("#chipSelect").value = f; setView("chip"); };
 
     // training
@@ -663,66 +710,314 @@
     $("#heatNote").textContent = `${j.qubits} qubits · minimum ⟨H⟩ = ${j.min.value.toFixed(3)} at γ = ${j.min.gamma.toFixed(3)}, β = ${j.min.beta.toFixed(3)} (circled).`;
   }
 
-  // ================================================================ replay
-  function stopAnim() { if (S.anim) cancelAnimationFrame(S.anim); S.anim = null; setSource("vehicle", []); }
-  $("#driveBtn").onclick = () => {
-    if (S.anim) return stopAnim();
-    const c = S.routeCoords; if (c.length < 2) return;
-    const seg = [0]; for (let i = 1; i < c.length; i++) seg.push(seg[i - 1] + hav({ lat: c[i - 1][1], lng: c[i - 1][0] }, { lat: c[i][1], lng: c[i][0] }));
-    const total = seg.at(-1), dur = Math.min(25000, 5000 + total * 350), t0 = performance.now();
-    const step = (now) => {
-      const d = Math.min(1, (now - t0) / dur) * total; let i = seg.findIndex((s) => s >= d); if (i <= 0) i = 1;
-      const f = (d - seg[i - 1]) / ((seg[i] - seg[i - 1]) || 1);
-      setSource("vehicle", [point([c[i - 1][0] + (c[i][0] - c[i - 1][0]) * f, c[i - 1][1] + (c[i][1] - c[i - 1][1]) * f])]);
-      S.anim = d < total ? requestAnimationFrame(step) : null;
-    };
-    S.anim = requestAnimationFrame(step);
+  // ================================================================ quantum alternatives
+  // The other routes QAOA measured, drawn faintly: opacity ~ how often each was sampled.
+  async function loadGhosts(r) {
+    S.ghostFeatures = [];
+    const q = r.quantum; if (q?.type !== "qaoa") return;
+    const alts = q.top_solutions.filter((t) => t.solution.join() !== r.solution.route.join()).slice(0, 4);
+    const pmax = Math.max(...q.top_solutions.map((t) => t.probability));
+    for (const [i, t] of alts.entries()) {
+      const pts = t.solution.map((k) => r.stops[k]);
+      let coords; try { coords = await osrmGeometry(pts); } catch { coords = pts.map((p) => [p.lng, p.lat]); }
+      if (S.result !== r) return;   // user moved on
+      S.ghostFeatures.push(line(coords, { o: 0.25 + 0.6 * t.probability / pmax, off: (i + 1) * 3, p: t.probability }));
+    }
+    $("#ghostBtn").disabled = !S.ghostFeatures.length;
+  }
+  $("#ghostBtn").onclick = () => {
+    S.showGhosts = !S.showGhosts; $("#ghostBtn").classList.toggle("on", S.showGhosts);
+    setSource("ghosts", S.showGhosts ? S.ghostFeatures : []);
+    if (S.showGhosts) toast("Purple: other routes the quantum computer measured. Brighter = sampled more often.", 5000);
   };
 
+  // ================================================================ drive mode
+  const D = { active: false };
+  const CAR_SVG = `<svg viewBox="-20 -24 40 48" aria-hidden="true"><defs>
+    <linearGradient id="cb" x1="0" x2="1"><stop offset="0" stop-color="#b9c2d3"/><stop offset=".5" stop-color="#ffffff"/><stop offset="1" stop-color="#b9c2d3"/></linearGradient>
+    <linearGradient id="beam" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#fffbe0" stop-opacity=".55"/><stop offset="1" stop-color="#fffbe0" stop-opacity="0"/></linearGradient></defs>
+    <path d="M-8 -19 L-24 -78 L24 -78 L8 -19 Z" fill="url(#beam)"/>
+    <rect x="-9.5" y="-20" width="19" height="40" rx="7.5" fill="url(#cb)"/>
+    <path d="M-7.2 -9 Q0 -13 7.2 -9 L6.2 -3 L-6.2 -3 Z" fill="#111827"/>
+    <rect x="-6.2" y="-3" width="12.4" height="11" rx="2" fill="#e8ecf3"/>
+    <path d="M-6.2 9 L6.2 9 L7 13.5 Q0 16 -7 13.5 Z" fill="#111827"/>
+    <rect x="-8" y="-19.5" width="4" height="2" rx="1" fill="#fef9c3"/><rect x="4" y="-19.5" width="4" height="2" rx="1" fill="#fef9c3"/>
+    <rect x="-8.5" y="17.6" width="5" height="1.8" rx=".9" fill="#ef4444"/><rect x="3.5" y="17.6" width="5" height="1.8" rx=".9" fill="#ef4444"/></svg>`;
+  const ARROWS = {
+    straight: "M12 20V5M6 11l6-6 6 6", left: "M18 20v-6a5 5 0 0 0-5-5H5M9 5 5 9l4 4", right: "M6 20v-6a5 5 0 0 1 5-5h8M15 5l4 4-4 4",
+    "slight left": "M16 20V12L8 6M8 12V6h6", "slight right": "M8 20V12l8-6M16 12V6h-6", "sharp left": "M17 20V8L7 16M7 9v7h7", "sharp right": "M7 20V8l10 8M17 9v7h-7",
+    uturn: "M8 20V9a4 4 0 0 1 8 0v6M12 12l4 4 4-4", roundabout: "M12 20v-6M12 4a5 5 0 1 1-5 5M7 4v5h5", arrive: "M6 21V4M6 4h11l-3 4 3 4H6",
+  };
+  function maneuverText(st) {
+    const m = st.modifier || "", road = st.name ? ` onto ${st.name}` : "";
+    if (m === "uturn" && st.type !== "arrive") return `Make a U-turn${st.name ? ` on ${st.name}` : ""}`;
+    switch (st.type) {
+      case "depart": return `Head out${st.name ? ` on ${st.name}` : ""}`;
+      case "arrive": return `Arrive at ${st.stopName}`;
+      case "roundabout": case "rotary": return `Take the roundabout${road}`;
+      case "merge": return `Merge${road}`;
+      case "on ramp": return `Take the ramp${road}`;
+      case "off ramp": return `Take the exit${road}`;
+      case "fork": return `Keep ${m.includes("left") ? "left" : "right"}${road}`;
+      case "end of road": return `At the end of the road turn ${m}${road}`;
+      case "continue": case "new name": return m && m !== "straight" ? `Continue ${m}${road}` : `Continue${road || " straight"}`;
+      default: return m ? `Turn ${m}${road}` : `Continue${road}`;
+    }
+  }
+  const iconFor = (st) => {
+    const k = st.type === "arrive" ? "arrive" : (st.type === "roundabout" || st.type === "rotary") ? "roundabout" : (st.modifier || "straight");
+    return `<svg viewBox="0 0 24 24"><path d="${ARROWS[k] || ARROWS.straight}"/></svg>`;
+  };
+  const bearing = (a, b) => {
+    const r = Math.PI / 180, y = Math.sin((b[0] - a[0]) * r) * Math.cos(b[1] * r);
+    const x = Math.cos(a[1] * r) * Math.sin(b[1] * r) - Math.sin(a[1] * r) * Math.cos(b[1] * r) * Math.cos((b[0] - a[0]) * r);
+    return (Math.atan2(y, x) / r + 360) % 360;
+  };
+  const mdist = (a, b) => hav({ lat: a[1], lng: a[0] }, { lat: b[1], lng: b[0] }) * 1000;
+
+  async function buildDrive(stops) {
+    const j = await getJSON(`https://routing.openstreetmap.de/${OSRM[tp()]}/route/v1/driving/${coordStr(stops)}?overview=false&steps=true&geometries=geojson`, {}, 25000);
+    if (j.code !== "Ok") throw new Error("no road route");
+    const P = [], steps = [], stopsAt = [];
+    let d = 0, t = 0;
+    j.routes[0].legs.forEach((leg, li) => {
+      for (const s of leg.steps) {
+        const c = s.geometry.coordinates;
+        const st = { type: s.maneuver.type, modifier: s.maneuver.modifier, name: s.name || s.ref || "", d0: d, t0: t,
+          kmh: s.duration > 0 ? s.distance / s.duration * 3.6 : 0, stopName: stops[li + 1].name };
+        const segs = []; let L = 0;
+        for (let i = 1; i < c.length; i++) { const x = mdist(c[i - 1], c[i]); segs.push(x); L += x; }
+        if (!P.length) P.push({ c: c[0], d, t });
+        let acc = 0;
+        for (let i = 1; i < c.length; i++) {
+          acc += segs[i - 1];
+          P.push({ c: c[i], d: d + acc, t: t + (L > 0 ? acc / L : 1) * s.duration });
+        }
+        d += L; t += s.duration;
+        st.d1 = d; st.t1 = t; steps.push(st);
+      }
+      stopsAt.push({ d, t, name: stops[li + 1].name, idx: li + 1 });
+    });
+    return { P, steps, stopsAt, total: { d, t }, stops };
+  }
+  function posAt(P, t) {
+    let lo = 0, hi = P.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[m].t <= t) lo = m; else hi = m; }
+    const a = P[lo], b = P[hi], f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
+    return { i: lo, c: [a.c[0] + (b.c[0] - a.c[0]) * f, a.c[1] + (b.c[1] - a.c[1]) * f], d: a.d + (b.d - a.d) * f };
+  }
+  function pointAhead(P, i, d, meters) {
+    for (let k = i + 1; k < P.length; k++) if (P[k].d >= d + meters) return P[k].c;
+    return P.at(-1).c;
+  }
+  D.paintRoute = (force) => {
+    if (!D.data || !D.pos) return;
+    const now = performance.now(); if (!force && now - (D.lastPaint || 0) < 120) return; D.lastPaint = now;
+    const P = D.data.P, i = D.pos.i;
+    setSource("drive-done", [line([...P.slice(0, i + 1).map((p) => p.c), D.pos.c])]);
+    setSource("drive-ahead", [line([D.pos.c, ...P.slice(i + 1).map((p) => p.c)])]);
+  };
+  function hud() {
+    const { data, simT, pos } = D, k = data.steps.findIndex((s) => simT < s.t1), cur = data.steps[Math.max(0, k)];
+    const next = data.steps[Math.min(data.steps.length - 1, Math.max(0, k) + 1)];
+    const toNext = Math.max(0, next.d0 - pos.d);
+    $("#dIcon").innerHTML = iconFor(next);
+    $("#dDist").textContent = toNext >= 1000 ? `${(toNext / 1000).toFixed(1)} km` : `${Math.round(toNext / 10) * 10} m`;
+    $("#dRoad").textContent = maneuverText(next);
+    const stopped = D.paused || (D.arrivedUntil && performance.now() < D.arrivedUntil) || D.done;
+    const target = stopped ? 0 : (cur.d1 - cur.d0 < 40 ? (D.speedShown || cur.kmh) : cur.kmh);
+    D.speedShown = (D.speedShown ?? target) + (target - (D.speedShown ?? target)) * 0.25;
+    $("#dSpeed").textContent = Math.round(D.speedShown);
+    const remT = data.total.t - simT, remD = data.total.d - pos.d;
+    $("#dEta").textContent = new Date(Date.now() + remT * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    $("#dRemMin").textContent = Math.ceil(remT / 60); $("#dRemKm").textContent = (remD / 1000).toFixed(1);
+    $("#dFill").style.width = `${100 * pos.d / data.total.d}%`;
+    const ns = data.stopsAt.find((s) => s.d > pos.d + 1);
+    $$(".dprog .tick").forEach((el, i) => el.classList.toggle("done", data.stopsAt[i].d <= pos.d + 1));
+    if (!D.arrivedUntil || performance.now() > D.arrivedUntil) {
+      const el = $("#dNext"); el.classList.remove("arrived");
+      el.innerHTML = ns ? `<small>Next stop ${ns.idx} of ${data.stopsAt.length}</small>${esc(ns.name)}` : `<small>Destination</small>${esc(data.stopsAt.at(-1).name)}`;
+    }
+    $("#dLabel").textContent = `Stop ${data.stopsAt.filter((s) => s.d <= pos.d + 1).length} of ${data.stopsAt.length} · road speed ${Math.round(D.speedShown || 0)} km/h (OSRM estimate) · ${data.stops.map((s) => s.name).join(" → ")}`;
+  }
+  function frame(now) {
+    if (!D.active) return;
+    const dt = Math.min(0.1, (now - (D.last || now)) / 1000); D.last = now;
+    if (!D.paused && (!D.arrivedUntil || now > D.arrivedUntil)) {
+      const before = D.simT;
+      D.simT = Math.min(D.data.total.t, D.simT + dt * D.rate);
+      const hit = D.data.stopsAt.find((s) => before < s.t && D.simT >= s.t);
+      if (hit) {
+        D.simT = hit.t; D.arrivedUntil = now + 1600;
+        const el = $("#dNext"); el.classList.add("arrived");
+        el.innerHTML = `<small>Arrived · stop ${hit.idx} of ${D.data.stopsAt.length}</small>${esc(hit.name)}`;
+      }
+    }
+    D.pos = posAt(D.data.P, D.simT);
+    const target = bearing(D.pos.c, pointAhead(D.data.P, D.pos.i, D.pos.d, 35));
+    let diff = ((target - D.heading + 540) % 360) - 180;
+    D.heading = (D.heading + diff * Math.min(1, dt * 4) + 360) % 360;
+    D.car.setLngLat(D.pos.c).setRotation(D.heading);
+    if (D.follow) map.jumpTo({ center: D.pos.c, bearing: D.heading, pitch: 64, zoom: 17.2, padding: { top: Math.round(innerHeight * 0.42), bottom: 0, left: 0, right: 0 } });
+    D.paintRoute(false);
+    if (now - (D.lastHud || 0) > 120) { D.lastHud = now; hud(); }
+    if (D.simT >= D.data.total.t && !D.done) { D.done = true; toast(`Route complete · ${(D.data.total.d / 1000).toFixed(1)} km`); }
+    D.raf = requestAnimationFrame(frame);
+  }
+  async function enterDrive() {
+    const r = S.result; if (r?.kind !== "route") return;
+    $("#driveBtn").disabled = true; $("#driveBtn").lastChild.textContent = "Loading roads…";
+    try {
+      const stops = r.solution.route.map((i) => r.stops[i]);
+      D.data = await buildDrive(stops);
+    } catch (e) { toast("Could not load turn-by-turn directions: " + e.message); return; }
+    finally { $("#driveBtn").disabled = false; $("#driveBtn").lastChild.textContent = "Drive"; }
+    Object.assign(D, { speedShown: undefined, active: true, simT: 0, rate: 30, paused: false, follow: true, done: false, last: 0, arrivedUntil: 0,
+      heading: bearing(D.data.P[0].c, D.data.P[Math.min(5, D.data.P.length - 1)].c), prevStyle: mapStyle });
+    const el = document.createElement("div"); el.className = "car"; el.innerHTML = CAR_SVG;
+    D.car = new maplibregl.Marker({ element: el, rotationAlignment: "map", pitchAlignment: "map" }).setLngLat(D.data.P[0].c).addTo(map);
+    $("#dTrack").querySelectorAll(".tick").forEach((t) => t.remove());
+    D.data.stopsAt.forEach((s) => $("#dTrack").insertAdjacentHTML("beforeend", `<span class="tick" style="left:${100 * s.d / D.data.total.d}%" title="${esc(s.name)}"></span>`));
+    $$("#dRate button").forEach((b) => b.classList.toggle("on", +b.dataset.rate === 30));
+    $("#dPlay").innerHTML = `<svg class="i"><use href="#i-pause"/></svg>`;
+    document.body.classList.add("driving"); $("#drive").hidden = false;
+    setSource("route", []); setSource("ghosts", []);
+    if (mapStyle !== "dark") setMapStyle("dark", false);
+    D.pos = posAt(D.data.P, 0); D.paintRoute(true);
+    map.jumpTo({ center: D.pos.c, bearing: D.heading, pitch: 64, zoom: 17.2, padding: { top: Math.round(innerHeight * 0.42), bottom: 0, left: 0, right: 0 } });
+    D.raf = requestAnimationFrame(frame);
+  }
+  function exitDrive() {
+    if (!D.active) return;
+    D.active = false; cancelAnimationFrame(D.raf); D.car?.remove();
+    setSource("drive-done", []); setSource("drive-ahead", []);
+    document.body.classList.remove("driving"); $("#drive").hidden = true;
+    map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+    if (D.prevStyle && D.prevStyle !== mapStyle) setMapStyle(D.prevStyle, false);
+    redrawMapData(); if (S.showGhosts) setSource("ghosts", S.ghostFeatures);
+    if (S.result?.kind === "route") fitTo(S.result.solution.route.map((i) => S.result.stops[i]));
+  }
+  function stopAnim() { exitDrive(); }
+  $("#driveBtn").onclick = enterDrive;
+  $("#dExit").onclick = exitDrive;
+  $("#dPlay").onclick = () => { D.paused = !D.paused; $("#dPlay").innerHTML = `<svg class="i"><use href="#i-${D.paused ? "play" : "pause"}"/></svg>`; };
+  $$("#dRate button").forEach((b) => b.onclick = () => { D.rate = +b.dataset.rate; $$("#dRate button").forEach((x) => x.classList.toggle("on", x === b)); });
+  $("#dCam").onclick = () => {
+    D.follow = !D.follow;
+    if (!D.follow) { const bb = new maplibregl.LngLatBounds(); D.data.P.forEach((p) => bb.extend(p.c)); map.fitBounds(bb, { padding: { top: 120, bottom: 200, left: 60, right: 60 }, pitch: 40, bearing: 0, duration: 900 }); }
+  };
+  document.addEventListener("keydown", (e) => { if (D.active && e.key === "Escape") exitDrive(); if (D.active && e.key === " ") { e.preventDefault(); $("#dPlay").click(); } });
+
   // ================================================================ processor view
+  S.replays = {};
+  const R = { layer: 0, playing: false, raf: 0 };
   async function openChip() {
     const name = $("#chipSelect").value; if (!name || !S.health) { $("#chipStats").textContent = "Backend offline."; return; }
-    try { S.chip = await getJSON(`${API}/api/chips/${name}`, {}, 30000); drawChip(); } catch (e) { toast("Processor data: " + e.message); }
+    try { S.chip = await getJSON(`${API}/api/chips/${name}`, {}, 30000); R.layer = 0; stopReplay(); drawChip(); } catch (e) { toast("Processor data: " + e.message); }
   }
   $("#chipSelect").onchange = openChip;
   $$("#chipMetric button").forEach((b) => b.onclick = () => { $$("#chipMetric button").forEach((x) => x.classList.toggle("on", x === b)); S.chipMetric = b.dataset.metric; drawChip(); });
-  function ramp(t) { return `hsl(${150 - 150 * t}, 70%, ${dark() ? 52 : 42}%)`; } // green (good) -> red (bad)
+  $("#rFocus").onchange = () => drawChip();
+  function ramp(t) { return `hsl(${150 - 150 * t}, 72%, 50%)`; } // green (good) -> red (bad)
+  const ekey = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
+
   function drawChip() {
     const c = S.chip; if (!c) return;
     const m = S.chipMetric, vals = c.qubits.map((q) => q[m]).filter((v) => v !== null && v !== undefined);
     const lo = Math.min(...vals), hi = Math.max(...vals), worseHigh = m === "readout_error";
     const norm = (v) => { if (v === null || v === undefined) return 0.5; const t = (v - lo) / (hi - lo || 1); return worseHigh ? t : 1 - t; };
-    const used = new Set(S.physical[c.name] || []);
-    const W = Math.max(...c.qubits.map((q) => q.x)) + 1, H = Math.max(...c.qubits.map((q) => q.y)) + 1;
+    const rep = S.replays[c.name];
+    const used = new Set(rep ? rep.layers.flat().flatMap(([, qs]) => qs) : (S.physical[c.name] || []));
     const pos = Object.fromEntries(c.qubits.map((q) => [q.id, q]));
     const ev = c.edges.map((e) => e.error).filter((x) => x !== null), elo = Math.min(...ev), ehi = Math.max(...ev);
-    let s = "";
+    const W = Math.max(...c.qubits.map((q) => q.x)) + 1, H = Math.max(...c.qubits.map((q) => q.y)) + 1;
+    let g = `<defs><pattern id="sub" width="1" height="1" patternUnits="userSpaceOnUse"><path d="M1 0H0V1" fill="none" stroke="#ffffff" stroke-opacity=".05" stroke-width=".02"/></pattern></defs>`;
+    g += `<rect x="-1" y="-1" width="${W + 1}" height="${H + 1}" rx=".6" fill="url(#sub)" stroke="#2a3550" stroke-width=".04"/>`;
     for (const e of c.edges) {
       const a = pos[e.a], b = pos[e.b], t = e.error === null ? .5 : Math.min(1, (e.error - elo) / ((ehi - elo) || 1) * 2);
-      s += `<line class="edge" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${ramp(t)}" stroke-opacity="${used.has(e.a) && used.has(e.b) ? 1 : .55}"><title>${c.two_qubit_gate} ${e.a}–${e.b}: error ${e.error !== null ? (e.error * 100).toFixed(2) + "%" : "n/a"}</title></line>`;
+      const mine = used.has(e.a) && used.has(e.b);
+      g += `<line class="edge" data-e="${ekey(e.a, e.b)}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${ramp(t)}" stroke-width="${mine ? .2 : .13}" stroke-opacity="${used.size && !mine ? .35 : .8}"><title>${c.two_qubit_gate} ${e.a}–${e.b}: error ${e.error !== null ? (e.error * 100).toFixed(2) + "%" : "n/a"}</title></line>`;
     }
-    for (const q of c.qubits) s += `<circle class="q${used.has(q.id) ? " used" : ""}" data-q="${q.id}" cx="${q.x}" cy="${q.y}" r=".36" fill="${ramp(norm(q[m]))}"/><text x="${q.x}" y="${q.y}">${q.id}</text>`;
-    const svg = $("#chipSvg"); svg.setAttribute("viewBox", `-0.8 -0.8 ${W + 0.6} ${H + 0.6}`); svg.innerHTML = s;
+    for (const q of c.qubits) {
+      const dim = used.size && !used.has(q.id) ? ' opacity=".55"' : "";
+      g += `<g${dim}><rect class="q${used.has(q.id) ? " used" : ""}" data-q="${q.id}" x="${q.x - .34}" y="${q.y - .34}" width=".68" height=".68" rx=".14" fill="${ramp(norm(q[m]))}"/><text x="${q.x}" y="${q.y}">${q.id}</text></g>`;
+    }
+    const svg = $("#chipSvg"); svg.innerHTML = g;
+    if ($("#rFocus").checked && used.size) {
+      const us = [...used].map((i) => pos[i]);
+      const x0 = Math.min(...us.map((q) => q.x)), x1 = Math.max(...us.map((q) => q.x)), y0 = Math.min(...us.map((q) => q.y)), y1 = Math.max(...us.map((q) => q.y));
+      svg.setAttribute("viewBox", `${x0 - 2.5} ${y0 - 2.5} ${x1 - x0 + 5} ${y1 - y0 + 5}`);
+    } else svg.setAttribute("viewBox", `-1.2 -1.2 ${W + 1.4} ${H + 1.4}`);
     const unit = m === "readout_error" ? (v) => (v * 100).toFixed(2) + "%" : (v) => v.toFixed(0) + " µs";
-    $("#legLo").textContent = worseHigh ? unit(lo) : unit(hi); $("#legHi").textContent = worseHigh ? unit(hi) : unit(lo);
+    $("#legLo").textContent = `best ${worseHigh ? unit(lo) : unit(hi)}`; $("#legHi").textContent = `worst ${worseHigh ? unit(hi) : unit(lo)}`;
     $("#legRamp").style.background = `linear-gradient(90deg, ${ramp(0)}, ${ramp(.5)}, ${ramp(1)})`;
     $("#chipTitle").textContent = `${c.name} · ${c.num_qubits} qubits`;
-    $("#chipLead").innerHTML = `${c.fake ? "Calibration snapshot shipped with <code>qiskit-ibm-runtime</code>" : "Latest IBM calibration"}${c.calibrated ? `, taken <b>${esc(c.calibrated.slice(0, 10))}</b>` : ""}. Native gates: <code>${esc(c.basis_gates.join(", "))}</code>. ${used.size ? `Outlined: the <b>${used.size}</b> qubits your last run used.` : "Run something on this processor's noise model to see which qubits it uses."}`;
-    const st = (k, v) => `<div class="stat"><span>${k}</span><span>${v}</span></div>`;
-    $("#chipStats").innerHTML = `<div class="label" style="margin-bottom:6px">Medians</div>` +
-      st(`${c.two_qubit_gate.toUpperCase()} error`, pct(c.median.two_qubit_error, 2)) + st("Readout error", pct(c.median.readout_error, 2)) + st("T1", fmt(c.median.t1_us, 0) + " µs") +
-      st("Couplers", c.edges.length) + (used.size ? `<div class="label" style="margin:14px 0 6px">Your circuit</div>` +
-        st("Physical qubits", [...used].join(", ")) + st("Mean readout error", pct([...used].reduce((a, q) => a + (pos[q].readout_error || 0), 0) / used.size, 2)) : "") +
-      `<p class="hint" style="margin-top:12px">Hover a qubit or coupler for its values. The compiler places circuits on well-calibrated qubits, which is why your qubits are usually green.</p>`;
+    $("#chipLead").innerHTML = `${c.fake ? "Real calibration snapshot of this IBM processor, shipped with <code>qiskit-ibm-runtime</code>" : "Latest IBM calibration"}${c.calibrated ? `, taken <b>${esc(c.calibrated.slice(0, 10))}</b>` : ""}. Native gates <code>${esc(c.basis_gates.join(", "))}</code>. ` +
+      (rep ? "Press play to replay <b>your compiled circuit</b> gate by gate on the qubits it actually used." : "Run a route or coverage plan on this processor's noise model to replay your circuit on it.");
+    $("#replayBar").hidden = !rep;
+    if (rep) { $("#rScrub").max = rep.layers.length - 1; $("#rScrub").value = R.layer; }
+    chipStats();
     svg.onmousemove = (e) => {
-      const t = e.target.closest("circle"); const tip = $("#tip");
+      const t = e.target.closest("rect.q"), tip = $("#tip");
       if (!t) { tip.hidden = true; return; }
       const q = pos[+t.dataset.q];
-      tip.innerHTML = `qubit ${q.id}<br>T1 ${fmt(q.t1_us, 0)} µs · T2 ${fmt(q.t2_us, 0)} µs<br>readout error ${pct(q.readout_error, 2)}`;
+      tip.innerHTML = `qubit ${q.id}${used.has(q.id) ? " · used by your circuit" : ""}<br>T1 ${fmt(q.t1_us, 0)} µs · T2 ${fmt(q.t2_us, 0)} µs<br>readout error ${pct(q.readout_error, 2)}`;
       tip.hidden = false; tip.style.left = e.clientX + 14 + "px"; tip.style.top = e.clientY + 14 + "px";
     };
     svg.onmouseleave = () => { $("#tip").hidden = true; };
+    if (rep) showLayer(R.layer);
   }
+
+  function chipStats() {
+    const c = S.chip, rep = S.replays[c.name], st = (k, v) => `<div class="stat"><span>${k}</span><span>${v}</span></div>`;
+    let h = `<div class="label" style="margin-bottom:6px">Processor medians</div>` +
+      st(`${c.two_qubit_gate.toUpperCase()} gate error`, pct(c.median.two_qubit_error, 2)) + st("Readout error", pct(c.median.readout_error, 2)) +
+      st("T1 coherence", fmt(c.median.t1_us, 0) + " µs") + st("Couplers", c.edges.length);
+    if (rep) {
+      const gc = rep.gate_counts, two = gc[c.two_qubit_gate] || 0;
+      const one = Object.entries(gc).filter(([k]) => !["measure", c.two_qubit_gate].includes(k)).reduce((a, [, v]) => a + v, 0);
+      h += `<div class="label" style="margin:16px 0 6px">Your circuit on this chip</div>` +
+        st("Layers (depth)", rep.layers.length) + st("Two-qubit gates", two) + st("Single-qubit gates", one) +
+        `<div class="label" style="margin:16px 0 4px">Estimated success probability</div><div class="esp">${pct(rep.esp, 0)}</div>` +
+        `<p class="hint">Product of (1 − error) over every gate and measurement, from the calibration. The measured optimal rate went from <b>${pct(rep.ideal)}</b> (ideal) to <b>${pct(rep.measured)}</b>, a factor of <b>${fmt(rep.measured / rep.ideal, 2)}</b>, close to this estimate.</p>` +
+        `<div class="label" style="margin:14px 0 4px">Current layer</div><div class="gatefeed" id="gateFeed"></div>`;
+    } else {
+      h += `<p class="hint" style="margin-top:12px">Colours show calibration quality. The compiler places circuits on well-calibrated qubits. Run something on this processor's noise model, then come back to replay it here.</p>`;
+    }
+    $("#chipStats").innerHTML = h;
+  }
+
+  function showLayer(L) {
+    const c = S.chip, rep = S.replays[c?.name]; if (!rep) return;
+    R.layer = Math.max(0, Math.min(rep.layers.length - 1, L));
+    $$("#chipSvg .hot1, #chipSvg .hotm").forEach((el) => el.classList.remove("hot1", "hotm"));
+    $$("#chipSvg .hot2").forEach((el) => el.classList.remove("hot2"));
+    const feed = [];
+    for (const [name, qs] of rep.layers[R.layer]) {
+      if (qs.length === 2) $(`#chipSvg [data-e="${ekey(qs[0], qs[1])}"]`)?.classList.add("hot2");
+      for (const q of qs) $(`#chipSvg rect[data-q="${q}"]`)?.classList.add(name === "measure" ? "hotm" : "hot1");
+      feed.push(`${name.padEnd(7)} ${qs.map((q) => "q" + q).join(" – ")}`);
+    }
+    $("#rLayer").textContent = `${R.layer + 1} / ${rep.layers.length}`; $("#rScrub").value = R.layer;
+    const gf = $("#gateFeed"); if (gf) { gf.style.whiteSpace = "pre"; gf.textContent = feed.join("\n"); }
+  }
+  function stopReplay() { R.playing = false; cancelAnimationFrame(R.raf); $("#rPlay").innerHTML = `<svg class="i"><use href="#i-play"/></svg>`; }
+  $("#rPlay").onclick = () => {
+    const rep = S.replays[S.chip?.name]; if (!rep) return;
+    if (R.playing) return stopReplay();
+    if (R.layer >= rep.layers.length - 1) R.layer = 0;
+    R.playing = true; $("#rPlay").innerHTML = `<svg class="i"><use href="#i-pause"/></svg>`;
+    let acc = 0, last = performance.now();
+    const tick = (now) => {
+      if (!R.playing) return;
+      acc += (now - last) / 1000 * 40; last = now;   // 40 layers per second
+      if (acc >= 1) { showLayer(R.layer + Math.floor(acc)); acc %= 1; }
+      if (R.layer >= rep.layers.length - 1) return stopReplay();
+      R.raf = requestAnimationFrame(tick);
+    };
+    R.raf = requestAnimationFrame(tick);
+  };
+  $("#rScrub").oninput = (e) => { stopReplay(); showLayer(+e.target.value); };
 
   // ================================================================ ledger
   let ledgerRows = [];
@@ -741,9 +1036,10 @@
   $("#hwOnly").onchange = renderLedger;
   $("#ledgerCsv").onclick = () => {
     const cols = ["time", "kind", "size", "mode", "device_kind", "backend", "qubits", "value", "unit", "optimal", "optimal_rate", "amplification", "two_qubit_gates", "execution_check", "ibm_job_id", "qroute"];
-    download("quantum-maps-ledger.csv", [cols.join(","), ...ledgerRows.map((r) => cols.map((c) => JSON.stringify(r[c] ?? "")).join(","))].join("\n"), "text/csv");
+    download("wipilo-ledger.csv", [cols.join(","), ...ledgerRows.map((r) => cols.map((c) => JSON.stringify(r[c] ?? "")).join(","))].join("\n"), "text/csv");
   };
 
+  window.__wipilo = { map, S, D };   // for automated UI checks
   // ================================================================ boot
   setMode("route");
   S.stops = ROUTES.hyd.stops.map(([name, lat, lng]) => ({ name, lat, lng })); renderStops();

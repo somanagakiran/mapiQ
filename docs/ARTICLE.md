@@ -1,6 +1,6 @@
 # Encoding matters more than depth: QAOA for routing and ambulance placement on Qiskit 2
 
-*A technical write-up of the `qroute` library and the Quantum Maps Pro app. Draft for Medium, dev.to or the Qiskit community. Edit it into your own voice before publishing.*
+*A technical write-up of the `qroute` library and the Wipilo Maps app. Draft for Medium, dev.to or the Qiskit community. Edit it into your own voice before publishing.*
 
 ---
 
@@ -57,7 +57,7 @@ For 10–14 stops, a Quantum Large Neighbourhood Search slides a window of block
 ## Code
 
 - Library: `qroute` (MIT). Works with any Qiskit `SamplerV2`, including Qiskit Runtime.
-- App: Quantum Maps Pro, a 3D map UI with live pipeline, processor calibration view and run ledger.
+- App: Wipilo Maps, a 3D map UI with live pipeline, processor calibration view and run ledger.
 - Benchmarks and tutorials reproduce every number above.
 
 <GitHub link>

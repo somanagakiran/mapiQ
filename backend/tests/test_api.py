@@ -120,3 +120,14 @@ def test_simulator_runs_have_no_job_id(client):
     j = wait(client, client.post("/api/route", json={"stops": pts(5, 9), "qaoa": {"restarts": 1, "maxiter": 30}}).get_json()["job_id"])
     assert j["result"]["quantum"]["job_id"] is None
     assert j["result"]["ledger"]["ibm_job_id"] is None
+
+
+def test_device_run_includes_execution_replay(client):
+    r = client.post("/api/route", json={"stops": pts(5, 11), "device": "fake:FakeTorino",
+                                        "qaoa": {"reps": 1, "restarts": 1, "maxiter": 30}})
+    q = wait(client, r.get_json()["job_id"])["result"]["quantum"]
+    rep = q["replay"]
+    used = {qb for layer in rep["layers"] for _, qs in layer for qb in qs}
+    assert set(q["physical_qubits"]) <= used <= set(range(133))
+    assert 0 < rep["esp"] < 1
+    assert rep["gate_counts"].get("cz", 0) > 0 and rep["gate_counts"].get("measure", 0) == q["encoding"]["num_qubits"]

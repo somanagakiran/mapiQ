@@ -1,8 +1,8 @@
-# Quantum Maps Pro
+# Wipilo Maps
 
 **Route planning and ambulance placement solved with QAOA on Qiskit 2.x. It runs on simulators, IBM device noise models and real IBM Quantum processors, and every answer is graded against an exact classical solver.**
 
-![Qiskit](https://img.shields.io/badge/Qiskit-2.x-6929C4) ![Primitives](https://img.shields.io/badge/primitives-SamplerV2-6929C4) ![Python](https://img.shields.io/badge/python-3.10–3.13-3776AB) ![Tests](https://img.shields.io/badge/tests-51%20passing-2ea44f) ![License](https://img.shields.io/badge/license-MIT-green)
+![Qiskit](https://img.shields.io/badge/Qiskit-2.x-6929C4) ![Primitives](https://img.shields.io/badge/primitives-SamplerV2-6929C4) ![Python](https://img.shields.io/badge/python-3.10–3.13-3776AB) ![Tests](https://img.shields.io/badge/tests-52%20passing-2ea44f) ![License](https://img.shields.io/badge/license-MIT-green)
 
 <!-- Add a screenshot or GIF here: docs/screenshots/app.png -->
 
@@ -39,7 +39,9 @@ Full tables: [`qroute/docs/benchmarks.md`](qroute/docs/benchmarks.md).
 | **Route** | Plan a trip of up to 30 stops on a 3D map with real road distances (OSRM). Up to 7 stops to order (9 including start and end): one QAOA circuit. Larger trips: **Q-LNS**, a hybrid that re-orders blocks of stops with ≤ 5-qubit circuits. |
 | **Coverage** | Choose *k* ambulance stations from real hospitals, clinics and fire stations (OpenStreetMap), maximising the population reached within *N* minutes by road. One qubit per candidate site; every shot opens exactly *k*. |
 | **Console** | The live pipeline (Encode → Train → Compile → Execute → Verify), training curve, measured shots versus random, the circuit (OpenQASM 3 download), an exact energy landscape, and a comparison with classical solvers. |
-| **Processor** | The real topology and calibration (T1, T2, readout and two-qubit errors) of IBM Torino, Fez, Marrakesh, Sherbrooke and others, with **the physical qubits your circuit used** outlined. |
+| **Drive** | Navigation-style 3D drive along the optimised route: a chase camera follows the car using real OSRM turn-by-turn directions and per-street road speeds, with live ETA and arrival at every stop. |
+| **Quantum alternatives** | The other routes the quantum computer measured, drawn as faint purple routes. The brighter the route, the more often it was sampled. |
+| **Processor** | The real topology and calibration (T1, T2, readout and two-qubit errors) of IBM Torino, Fez, Marrakesh, Sherbrooke and others. **Replay your compiled circuit gate by gate on the physical qubits it used**, with an estimated success probability from the calibration that predicts the noise loss you measured. |
 | **Ledger** | Every run, recorded. Real-hardware runs are written to [`docs/hardware-runs.jsonl`](docs/hardware-runs.jsonl) with their IBM job id, so results can be verified. |
 
 ## Quick start
@@ -51,7 +53,7 @@ pip install -r backend/requirements.txt
 python backend/app.py                # → http://localhost:5000
 ```
 
-Docker: `docker build -t quantum-maps-pro . && docker run -p 5000:5000 quantum-maps-pro`
+Docker: `docker build -t wipilo-maps . && docker run -p 5000:5000 wipilo-maps`
 
 ### Real IBM Quantum hardware
 
@@ -86,7 +88,7 @@ archive/           earlier prototypes
 
 ```bash
 cd qroute  && pytest -q     # 33 tests: physics cross-checks against Qiskit, encodings, fake IBM backends
-cd backend && pytest -q     # 18 tests: API, validation, chip data, ledger
+cd backend && pytest -q     # 19 tests: API, validation, chip data, ledger
 ```
 
 ## References
