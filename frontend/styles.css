@@ -21,6 +21,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--text); font: 14px/1.5 Inter, system-ui, -apple-system, Segoe UI, sans-serif; }
 code, pre { font-family: var(--mono); }
@@ -175,6 +176,8 @@ dialog form { display: flex; flex-direction: column; gap: 12px; }
 .toast.show { transform: translateX(-50%) translateY(0); }
 
 .leaflet-container { background: var(--surface-2); font: inherit; }
+/* dark mode: invert standard OSM tiles instead of a key-gated dark tile service */
+.map-dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.9) saturate(.6); }
 
 /* ---------- responsive */
 @media (max-width: 900px) {

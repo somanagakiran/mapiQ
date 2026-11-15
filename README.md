@@ -184,4 +184,4 @@ POST /api/solve
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Map data © OpenStreetMap contributors, routing by OSRM, tiles by CARTO.
+MIT. See [LICENSE](LICENSE). Map data © OpenStreetMap contributors, routing by OSRM.

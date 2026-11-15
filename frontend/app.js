@@ -87,12 +87,14 @@
   const map = L.map("map", { zoomControl: true }).setView([17.405, 78.47], 12);
   let tiles;
   function setTiles() {
-    if (tiles) map.removeLayer(tiles);
-    const style = isDark() ? "dark_all" : "rastertiles/voyager";
-    tiles = L.tileLayer(`https://{s}.basemaps.cartocdn.com/${style}/{z}/{x}/{y}{r}.png`, {
-      maxZoom: 19, subdomains: "abcd",
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>',
-    }).addTo(map);
+    // Standard OpenStreetMap tiles: no API key needed. Dark mode inverts them via CSS.
+    if (!tiles) {
+      tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      }).addTo(map);
+    }
+    document.getElementById("map").classList.toggle("map-dark", isDark());
   }
   applyTheme(store.get("qmp_theme"));
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (!document.documentElement.dataset.theme) applyTheme(null); });
