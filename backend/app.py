@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wipilo Maps - API server (built on the qroute package).
+"""MapiQ - API server (built on the qroute package).
 
     python backend/app.py        ->  http://localhost:5000
 
@@ -31,9 +31,9 @@ import service  # noqa: E402
 from jobs import JobManager, sanitize  # noqa: E402
 
 FRONTEND = HERE.parent / "frontend"
-VERSION = "4.1.0"
+VERSION = "5.0.0"
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-log = logging.getLogger("wipilo-maps")
+log = logging.getLogger("mapiq")
 
 
 def create_app() -> Flask:
@@ -132,5 +132,5 @@ app = create_app()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "5000"))
-    log.info("Wipilo Maps %s on http://localhost:%d", VERSION, port)
+    log.info("MapiQ %s on http://localhost:%d", VERSION, port)
     app.run(host=os.environ.get("HOST", "127.0.0.1"), port=port, debug=False, threaded=True)
