@@ -19,6 +19,7 @@ MAX_STOPS = 30
 MAX_SITES = 14
 MAX_DEMAND = 400
 NOISY_MAX_QUBITS = int(os.environ.get("QMP_NOISY_MAX_QUBITS", "12"))
+CHIP_MAX_SITES = int(os.environ.get("QMP_CHIP_MAX_SITES", "8"))   # coverage on real-chip noise: keep it interactive
 TRANSPORT = {  # speed km/h, congestion factor, detour factor (road vs straight line)
     "driving": (40.0, 1.25, 1.30), "cycling": (15.0, 1.05, 1.20), "walking": (5.0, 1.0, 1.15)}
 QAOA_FIELDS = {"reps", "objective", "cvar_alpha", "restarts", "maxiter", "shots", "encoding", "cost_gate"}
@@ -351,6 +352,10 @@ def place_plan(data):
     mode = data.get("solver", "qaoa")
     if mode not in ("qaoa", "classical"):
         raise BadRequest("solver must be qaoa | classical")
+    if kind == "chip" and problem.n_sites > CHIP_MAX_SITES:
+        raise BadRequest(f"Simulating a real chip's noise for {problem.n_sites} sites takes several minutes, and at that circuit size "
+                         f"(hundreds of two-qubit gates) the noise erases the result anyway. Use the quantum simulator, "
+                         f"or remove candidate sites until {CHIP_MAX_SITES} remain.")
     if kind == "chip" and problem.n_sites > NOISY_MAX_QUBITS:
         raise BadRequest(f"{problem.n_sites} sites = {problem.n_sites} qubits exceeds the noise-model limit of {NOISY_MAX_QUBITS}")
     return problem, meta, solver, mode, (kind, name)

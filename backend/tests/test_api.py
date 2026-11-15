@@ -94,6 +94,7 @@ def test_place(client):
     ("/api/route", {"stops": pts(4), "device": "chip:ibm_notachip"}),
     ("/api/place", {"sites": pts(5), "demand": pts(3), "k": 5}),
     ("/api/place", {"sites": pts(14), "demand": pts(3), "k": 3, "device": "chip:ibm_torino"}),
+    ("/api/place", {"sites": pts(9), "demand": pts(3), "k": 3, "device": "chip:ibm_pittsburgh"}),
 ])
 def test_rejects_bad_input(client, path, payload):
     r = client.post(path, json=payload)
