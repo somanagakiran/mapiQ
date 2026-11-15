@@ -60,7 +60,7 @@ For 10–14 stops, a Quantum Large Neighbourhood Search slides a window of block
 - App: MapiQ, a 3D map UI with live pipeline, processor calibration view and run ledger.
 - Benchmarks and tutorials reproduce every number above.
 
-<GitHub link>
+https://github.com/somanagakiran/mapiQ
 
 ### References
 Farhi et al. 2014 · Hadfield et al. 2019 · Barkoutsos et al. 2020 · Bärtschi & Eidenbenz 2019 · Glos et al. 2022 · Church & ReVelle 1974 · Lucas 2014

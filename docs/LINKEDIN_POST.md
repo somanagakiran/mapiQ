@@ -20,7 +20,7 @@ What I learned:
 
 I packaged the quantum part as an open-source Python library, **qroute**, that works with any Qiskit SamplerV2. It has tests, tutorials and benchmarks you can rerun yourself.
 
-🔗 Code: <GitHub link>
+🔗 Code: https://github.com/somanagakiran/mapiQ
 
 I'd love feedback from anyone working on QAOA mixers, encodings or error mitigation.
 
