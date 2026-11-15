@@ -17,3 +17,9 @@ qiskit-ibm.json
 .DS_Store
 Thumbs.db
 .idea/
+
+# build output
+dist/
+build/
+*.egg-info/
+.ipynb_checkpoints/

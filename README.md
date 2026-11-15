@@ -9,6 +9,15 @@ Pick stops on a live map. Quantum Maps Pro encodes the visiting order into qubit
 ![Primitives](https://img.shields.io/badge/primitives-SamplerV2-6929C4)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
+## Repository layout
+
+| Folder | What it is |
+|---|---|
+| [`qroute/`](qroute/) | **The quantum library**: an installable Python package (`pip install -e qroute`) with QAOA for routing and facility placement, usable with any Qiskit `SamplerV2`, including IBM Quantum hardware. Tests, tutorials and benchmarks are in that folder. |
+| [`backend/`](backend/), [`frontend/`](frontend/) | **The Quantum Maps Pro app**: a Flask API and a map-based UI. (The app currently uses its own engine in `backend/quantum_engine`; it is being moved onto `qroute`.) |
+| [`docs/`](docs/) | Study guide, benchmark results, launch material. |
+| [`archive/`](archive/) | Earlier prototypes. |
+
 > **Honesty first.** At these sizes classical solvers are faster. This project does not claim a quantum speed-up. It is a complete, measured quantum-optimisation workflow: encoding, variational training, hardware-aware compilation, noisy and real-device execution, verification and benchmarking, all wrapped in a usable app. Every number below comes from `python backend/benchmarks.py`.
 
 ---
