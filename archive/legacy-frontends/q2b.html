@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Quantum Maps Pro Frontend (Drop-in)</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <!-- Leaflet (optional lightweight render for route preview). Remove if you already have a map. -->
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    />
+
+    <style>
+      :root { color-scheme: light dark; }
+
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell,
+          'Helvetica Neue', Arial, 'Noto Sans', 'Apple Color Emoji', 'Segoe UI Emoji',
+          'Segoe UI Symbol';
+      }
+
+      .app {
+        display: grid;
+        grid-template-columns: 360px 1fr;
+        min-height: 100vh;
+      }
+
+      .sidebar {
+        padding: 16px;
+        border-right: 1px solid #ddd;
+        overflow: auto;
+      }
+
+      .row { margin-bottom: 12px; }
+
+      label {
+        display: block;
+        font-size: 14px;
+        margin-bottom: 6px;
+      }
+
+      input[type="text"],
+      input[type="number"],
+      select {
+        width: 100%;
+        padding: 8px;
+        box-sizing: border-box;
+      }
+
+      .waypoints {
+        border: 1px solid #ddd;
+        padding: 10px;
+        border-radius: 6px;
+      }
+
+      .waypoint {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 8px;
+      }
+
+      .buttons {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      button {
+        padding: 8px 12px;
+        cursor: pointer;
+      }
+
+      .status {
+        font-size: 13px;
+        min-height: 1.2em;
+        color: #555;
+      }
+
+      .metrics {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 8px;
+      }
+
+      .card {
+        border: 1px solid #ddd;
+        border-radius: 6px;
+        padding: 8px;
+        font-size: 14px;
+      }
+
+      #map { height: 100vh; width: 100%; }
+
+      .tag {
+        font-size: 12px;
+        padding: 2px 6px;
+        border-radius: 4px;
+        border: 1px solid #bbb;
+        display: inline-block;
+      }
+
+      .muted { color: #777; }
+
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          "Liberation Mono", "Courier New", monospace;
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="app">
+      <!-- Sidebar -->
+      <div class="sidebar">
+        <h2 style="margin-top:0;">Quantum Maps Pro</h2>
+
+        text
+
+        <!-- Top controls -->
+        <div class="row">
+          <div class="buttons">
+            <button id="btnHealth" title="GET /health">Health</button>
+            <button id="btnCapabilities" title="GET /capabilities">Capabilities</button>
+            <button id="btnPing" title="POST /ping with current map center">Ping</button>
+          </div>
+          <div id="status" class="status"></div>
+        </div>
+
+        <!-- Backend URL -->
+        <div class="row">
+          <label for="apiBase">Backend URL</label>
+          <input id="apiBase" type="text" value="http://localhost:5000" />
+          <div class="muted" style="font-size:12px;">
+            Change if backend is hosted elsewhere.
+          </div>
+        </div>
+
+        <!-- Mode -->
+        <div class="row">
+          <label for="mode">Mode</label>
+          <select id="mode">
+            <option value="quantum">quantum</option>
+            <option value="superposition">superposition</option>
+            <option value="classical">classical</option>
+          </select>
+        </div>
+
+        <!-- Transport -->
+        <div class="row">
+          <label for="transport">Transport</label>
+          <select id="transport">
+            <option value="driving">driving</option>
+            <option value="cycling">cycling</option>
+            <option value="walking">walking</option>
+          </select>
+        </div>
+
+        <!-- Traffic -->
+        <div class="row">
+          <label for="traffic">Traffic</label>
+          <select id="traffic">
+            <option value="true">true</option>
+            <option value="false">false</option>
+          </select>
+        </div>
+
+        <!-- Waypoints -->
+        <div class="row waypoints">
+          <div
+            style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;"
+          >
+            <strong>Waypoints</strong>
+            <span class="tag" id="wpCount">0</span>
+          </div>
+
+          <div id="waypoints"></div>
+
+          <div class="buttons" style="margin-top:8px;">
+            <button id="btnAddWp">Add waypoint</button>
+            <button id="btnSeed">Seed sample</button>
+            <button id="btnClear">Clear</button>
+          </div>
+        </div>
+
+        <!-- Compute -->
+        <div class="row buttons">
+          <button id="btnCompute" title="POST /quantum_route">Compute route</button>
+        </div>
+
+        <!-- Metrics -->
+        <div class="row">
+          <div class="metrics">
+            <div class="card">
+              Distance (km): <span id="mDistance" class="mono">—</span>
+            </div>
+            <div class="card">
+              Duration (min): <span id="mDuration" class="mono">—</span>
+            </div>
+            <div class="card">
+              Optimization (%): <span id="mOpt" class="mono">—</span>
+            </div>
+            <div class="card">
+              Processing (s): <span id="mProc" class="mono">—</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Response meta -->
+        <div class="row">
+          <div class="card">
+            <div>Qiskit available: <span id="mQiskit" class="mono">—</span></div>
+            <div>Returned mode: <span id="mMode" class="mono">—</span></div>
+            <div>Returned transport: <span id="mTransport" class="mono">—</span></div>
+            <div>Traffic enabled: <span id="mTraffic" class="mono">—</span></div>
+            <div>Locations count: <span id="mLocs" class="mono">—</span></div>
+          </div>
+        </div>
+
+        <!-- Raw response -->
+        <div class="row">
+          <label for="raw">Raw response</label>
+          <textarea
+            id="raw"
+            rows="10"
+            style="width:100%; box-sizing:border-box; font-size:12px;"
+            readonly
+          ></textarea>
+        </div>
+      </div>
+
+      <!-- Map -->
+      <div id="map"></div>
+    </div>
+
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+    ></script>
+
+    <script>
+      // ======== Configuration (edit API_BASE_URL if needed) ========
+      let API_BASE_URL = document.getElementById('apiBase').value;
+
+      // ======== Minimal DOM helpers ========
+      const el = (id) => document.getElementById(id);
+      const statusEl = el('status');
+      const setStatus = (msg, ok = true) => {
+        statusEl.textContent = msg || '';
+        statusEl.style.color = ok ? 'inherit' : 'crimson';
+      };
+
+      // ======== Waypoints UI (no visual framework, simple grid rows) ========
+      const waypointsContainer = el('waypoints');
+      const wpCountEl = el('wpCount');
+
+      function updateWpCount() {
+        const count = waypointsContainer.querySelectorAll('.waypoint').length;
+        wpCountEl.textContent = String(count);
+      }
+
+      function addWaypointRow(lat = '', lng = '', name = '') {
+        const row = document.createElement('div');
+        row.className = 'waypoint';
+
+        const inLat = document.createElement('input');
+        inLat.type = 'number';
+        inLat.step = 'any';
+        inLat.placeholder = 'lat';
+        inLat.value = lat;
+
+        const inLng = document.createElement('input');
+        inLng.type = 'number';
+        inLng.step = 'any';
+        inLng.placeholder = 'lng';
+        inLng.value = lng;
+
+        const btnDel = document.createElement('button');
+        btnDel.textContent = '✕';
+        btnDel.title = 'Remove';
+        btnDel.onclick = () => {
+          row.remove();
+          updateWpCount();
+          redrawMarkers();
+        };
+
+        row.appendChild(inLat);
+        row.appendChild(inLng);
+        row.appendChild(btnDel);
+
+        waypointsContainer.appendChild(row);
+        updateWpCount();
+      }
+
+      function getWaypoints() {
+        const rows = Array.from(waypointsContainer.querySelectorAll('.waypoint'));
+        return rows
+          .map(r => {
+            const [latEl, lngEl] = r.querySelectorAll('input');
+            const lat = parseFloat(latEl.value);
+            const lng = parseFloat(lngEl.value);
+            if (Number.isFinite(lat) && Number.isFinite(lng)) {
+              return { lat, lng };
+            }
+            return null;
+          })
+          .filter(Boolean);
+      }
+
+      // ======== Map (Leaflet) minimal setup ========
+      const map = L.map('map', { zoomControl: true }).setView([28.6139, 77.2090], 11); // New Delhi default
+      const tiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap'
+      }).addTo(map);
+
+      let markersLayer = L.layerGroup().addTo(map);
+      let routeLine = null;
+
+      function redrawMarkers() {
+        markersLayer.clearLayers();
+        const wps = getWaypoints();
+
+        wps.forEach((wp, i) => {
+          L
+            .marker([wp.lat, wp.lng])
+            .addTo(markersLayer)
+            .bindTooltip(`#${i + 1}`, { permanent: true, direction: 'top' });
+        });
+
+        if (wps.length) {
+          const bounds = L.latLngBounds(wps.map(w => [w.lat, w.lng]));
+          map.fitBounds(bounds.pad(0.2));
+        }
+      }
+
+      function drawRoutePolyline(points) {
+        if (routeLine) {
+          routeLine.remove();
+          routeLine = null;
+        }
+        if (!points || points.length < 2) return;
+
+        routeLine = L.polyline(
+          points.map(p => [p.lat, p.lng]),
+          { color: '#1e88e5', weight: 4, opacity: 0.9 }
+        );
+        routeLine.addTo(map);
+
+        const bounds = L.latLngBounds(points.map(p => [p.lat, p.lng]));
+        map.fitBounds(bounds.pad(0.2));
+      }
+
+      // Add waypoint by clicking map
+      map.on('click', (e) => {
+        addWaypointRow(e.latlng.lat.toFixed(6), e.latlng.lng.toFixed(6));
+        redrawMarkers();
+      });
+
+      // ======== HTTP client ========
+      async function http(url, init) {
+        const res = await fetch(url, {
+          headers: { 'Content-Type': 'application/json' },
+          ...init
+        });
+
+        const ct = res.headers.get('content-type') || '';
+               const body = ct.includes('application/json') ? await res.json() : await res.text();
+
+        if (!res.ok) {
+          const msg = (body && body.error) ? body.error : `HTTP ${res.status} ${res.statusText}`;
+          throw new Error(msg);
+        }
+        return body;
+      }
+
+      function getApiBase() {
+        API_BASE_URL = el('apiBase').value.trim() || API_BASE_URL;
+        return API_BASE_URL.replace(/\/+$/, '');
+      }
+
+      // ======== Backend API wrappers (match Flask contract exactly) ========
+      async function apiHealth() {
+        return http(`${getApiBase()}/health`, { method: 'GET' });
+      }
+
+      async function apiCapabilities() {
+        return http(`${getApiBase()}/capabilities`, { method: 'GET' });
+      }
+
+      async function apiPing(lat, lng, extra) {
+        return http(`${getApiBase()}/ping`, {
+          method: 'POST',
+          body: JSON.stringify({ lat, lng, ...(extra || {}) })
+        });
+      }
+
+      async function apiComputeRoute({ locations, mode, transport, traffic }) {
+        // Clean coercion; backend will validate further
+        const cleaned = locations.map(l => ({ lat: +l.lat, lng: +l.lng }));
+        const body = {
+          locations: cleaned,
+          ...(mode ? { mode } : {}),
+          ...(transport ? { transport } : {}),
+          ...(typeof traffic === 'boolean' ? { traffic } : {})
+        };
+        return http(`${getApiBase()}/quantum_route`, {
+          method: 'POST',
+          body: JSON.stringify(body)
+        });
+      }
+
+      // ======== Wire up controls ========
+      el('btnAddWp').onclick = () => addWaypointRow();
+
+      el('btnClear').onclick = () => {
+        waypointsContainer.innerHTML = '';
+        updateWpCount();
+        redrawMarkers();
+        setStatus('');
+        drawRoutePolyline(null);
+        el('raw').value = '';
+        resetMetrics();
+      };
+
+      el('btnSeed').onclick = () => {
+        // Seed with a small triangle in New Delhi
+        waypointsContainer.innerHTML = '';
+        addWaypointRow(28.6139, 77.2090); // Connaught Place area
+        addWaypointRow(28.6129, 77.2295); // India Gate
+        addWaypointRow(28.5245, 77.1855); // Qutub Minar
+        redrawMarkers();
+        setStatus('Seeded 3 waypoints. Click Compute route.');
+      };
+
+      el('btnHealth').onclick = async () => {
+        try {
+          setStatus('Checking health...');
+          const data = await apiHealth();
+          el('raw').value = JSON.stringify(data, null, 2);
+          setStatus('Healthy ✓');
+        } catch (e) {
+          setStatus(String(e.message || e), false);
+        }
+      };
+
+      el('btnCapabilities').onclick = async () => {
+        try {
+          setStatus('Fetching capabilities...');
+          const data = await apiCapabilities();
+          el('raw').value = JSON.stringify(data, null, 2);
+          setStatus('Capabilities loaded ✓');
+        } catch (e) {
+          setStatus(String(e.message || e), false);
+        }
+      };
+
+      el('btnPing').onclick = async () => {
+        try {
+          const center = map.getCenter();
+          setStatus('Pinging...');
+          const data = await apiPing(center.lat, center.lng, { source: 'frontend' });
+          el('raw').value = JSON.stringify(data, null, 2);
+          setStatus('Ping received ✓');
+        } catch (e) {
+          setStatus(String(e.message || e), false);
+        }
+      };
+
+      function resetMetrics() {
+        el('mDistance').textContent = '—';
+        el('mDuration').textContent = '—';
+        el('mOpt').textContent = '—';
+        el('mProc').textContent = '—';
+        el('mQiskit').textContent = '—';
+        el('mMode').textContent = '—';
+        el('mTransport').textContent = '—';
+        el('mTraffic').textContent = '—';
+        el('mLocs').textContent = '—';
+      }
+      resetMetrics();
+
+      el('btnCompute').onclick = async () => {
+        const locations = getWaypoints();
+        if (locations.length < 2) {
+          setStatus('Add at least two waypoints (click map or use Add waypoint).', false);
+          return;
+        }
+
+        const mode = el('mode').value;
+        const transport = el('transport').value;
+        const traffic = el('traffic').value === 'true';
+
+        try {
+          setStatus('Computing route...');
+          const res = await apiComputeRoute({ locations, mode, transport, traffic });
+          el('raw').value = JSON.stringify(res, null, 2);
+          setStatus('Route computed ✓');
+
+          // Update metrics
+          el('mDistance').textContent = (res.distance ?? '—').toString();
+          el('mDuration').textContent = (res.duration ?? '—').toString();
+          el('mOpt').textContent = (res.optimization ?? '—').toString();
+          el('mProc').textContent = (res.processing_time ?? '—').toString();
+          el('mQiskit').textContent = String(res.qiskit_available ?? '—');
+          el('mMode').textContent = String(res.mode ?? '—');
+          el('mTransport').textContent = String(res.transport ?? '—');
+          el('mTraffic').textContent = String(res.traffic_enabled ?? '—');
+          el('mLocs').textContent = String(res.locations_count ?? '—');
+
+          // Draw route preview using returned ordered points
+          if (Array.isArray(res.route) && res.route.length >= 2) {
+            drawRoutePolyline(res.route);
+          }
+          // If embedding into an existing UI, replace the drawRoutePolyline call with:
+          // onResult(res);
+        } catch (e) {
+          setStatus(String(e.message || e), false);
+        }
+      };
+
+      // Keep API_BASE_URL input authoritative
+      el('apiBase').addEventListener('change', () => {
+        API_BASE_URL = el('apiBase').value.trim() || API_BASE_URL;
+        setStatus(`Backend set to ${API_BASE_URL}`);
+      });
+
+      // Initial seed for quick test
+      el('btnSeed').click();
+    </script>
+  </body>
+</html>

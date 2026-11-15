@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quantum Maps Pro — Enhanced with Vehicle Fit Analysis</title>
+
+    <!-- External Dependencies -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+    <style>
+        /* Previous styles remain intact, adding new styles for the new features */
+
+        /* Waypoint styling */
+        .waypoint-marker {
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            background-size: cover;
+        }
+
+        .waypoint-red { background-color: #e53935; }
+        .waypoint-yellow { background-color: #ffb300; }
+        .waypoint-green { background-color: #43a047; }
+        .waypoint-blue { background-color: #1e88e5; }
+
+        /* Pipe connections */
+        .pipe-connection {
+            stroke-dasharray: 5, 5;
+            animation: dash 1s linear infinite;
+        }
+
+        @keyframes dash {
+            to {
+                stroke-dashoffset: -10;
+            }
+        }
+
+        /* Direction indicators */
+        .direction-marker {
+            background: white;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            font-weight: bold;
+        }
+
+        /* Checkpost styling */
+        .checkpost-marker {
+            background-color: #7b1fa2;
+            border-radius: 4px;
+            color: white;
+            padding: 2px 6px;
+            font-weight: bold;
+            font-size: 12px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+
+        /* Mobile UI improvements */
+        @media (max-width: 768px) {
+            .mobile-bottom-sheet {
+                position: fixed;
+                bottom: 0;
+                left: 0;
+                right: 0;
+                background: white;
+                border-top-left-radius: 16px;
+                border-top-right-radius: 16px;
+                box-shadow: 0 -4px 12px rgba(0,0,0,0.1);
+                z-index: 1000;
+                padding: 16px;
+                max-height: 40vh;
+                overflow-y: auto;
+            }
+            
+            .mobile-handle {
+                width: 40px;
+                height: 4px;
+                background: #ddd;
+                border-radius: 2px;
+                margin: 0 auto 12px;
+            }
+            
+            .mobile-tab-bar {
+                position: fixed;
+                bottom: 0;
+                left: 0;
+                right: 0;
+                background: white;
+                display: flex;
+                justify-content: space-around;
+                padding: 8px 0;
+                box-shadow: 0 -2px 10px rgba(0,0,0,0.1);
+                z-index: 1001;
+            }
+            
+            .mobile-tab {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                font-size: 12px;
+                color: #5f6368;
+            }
+            
+            .mobile-tab.active {
+                color: #1a73e8;
+            }
+            
+            .mobile-tab i {
+                font-size: 20px;
+                margin-bottom: 4px;
+            }
+        }
+
+        /* Simulation controls */
+        .simulation-controls {
+            position: absolute;
+            bottom: 120px;
+            left: 16px;
+            background: white;
+            border-radius: 12px;
+            padding: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            z-index: 1000;
+            display: none;
+        }
+
+        .simulation-controls.show {
+            display: block;
+        }
+
+        .sim-btn {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #1a73e8;
+            color: white;
+            border: none;
+            margin: 0 4px;
+            cursor: pointer;
+        }
+
+        .sim-slider {
+            width: 200px;
+            margin: 0 8px;
+        }
+
+        /* Path highlighting */
+        .shortest-path {
+            stroke: #4caf50;
+            stroke-width: 6;
+            opacity: 0.8;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Header and main content remain the same as before -->
+    
+    <!-- Add simulation controls -->
+    <div class="simulation-controls" id="simulationControls">
+        <div style="display:flex; align-items:center; margin-bottom:8px;">
+            <button class="sim-btn" id="simPlayPause">
+                <i class="fas fa-play"></i>
+            </button>
+            <input type="range" class="sim-slider" id="simSpeed" min="1" max="10" value="3">
+            <button class="sim-btn" id="simStop">
+                <i class="fas fa-stop"></i>
+            </button>
+        </div>
+        <div style="font-size:12px; text-align:center;">
+            Simulation Speed: <span id="simSpeedValue">3x</span>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script>
+        // After the existing code, add these new features
+
+        // Waypoint types with colors
+        const WAYPOINT_TYPES = [
+            { color: 'red', name: 'Red', probability: 0.25 },
+            { color: 'yellow', name: 'Yellow', probability: 0.25 },
+            { color: 'green', name: 'Green', probability: 0.25 },
+            { color: 'blue', name: 'Blue', probability: 0.25 }
+        ];
+
+        // Audio for waypoint crossing
+        const waypointSound = new Audio("data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBStztvLInFACAB5SqOrTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdSq+nTq2MaACdS极==");
+
+        // Enhanced QuantumMapsEnhanced class with new features
+        class QuantumMapsEnhanced {
+            constructor() {
+                // Previous initialization code...
+                
+                // New properties for enhanced features
+                this.waypointTypes = WAYPOINT_TYPES;
+                this.colorRules = this.createColorRules();
+                this.checkposts = [];
+                this.simulation = {
+                    active: false,
+                    speed: 3,
+                    currentPosition: 0,
+                    interval: null
+                };
+                
+                // Initialize new features
+                this.initEnhancedFeatures();
+            }
+            
+            initEnhancedFeatures() {
+                // Initialize simulation controls
+                this.setupSimulationControls();
+                
+                // Enhance waypoint adding with colors
+                this.enhanceWaypointAdding();
+                
+                // Setup mobile UI if on mobile
+                this.setupMobileUI();
+            }
+            
+            createColorRules() {
+                // Dice-based rules for waypoint selection
+                return {
+                    red: { next: ['green', 'blue'], weight: 2 },
+                    yellow: { next: ['red', 'blue'], weight: 3 },
+                    green: { next: ['yellow', 'red'], weight: 2 },
+                    blue: { next: ['green', 'yellow'], weight: 3 }
+                };
+            }
+            
+            getRandomWaypointType() {
+                // Get a random waypoint type based on probabilities
+                const rand = Math.random();
+                let cumulative = 0;
+                
+                for (const type of this.waypointTypes) {
+                    cumulative += type.probability;
+                    if (rand <= cumulative) {
+                        return type;
+                    }
+                }
+                
+                return this.waypointTypes[0]; // Fallback
+            }
+            
+            enhanceWaypointAdding() {
+                // Override the addWaypoint method to include colors
+                const originalAddWaypoint = this.addWaypoint.bind(this);
+                
+                this.addWaypoint = (latlng, type) => {
+                    const waypointType = type || this.getRandomWaypointType();
+                    const index = this.places.filter(p => p.type === 'waypoint').length + 1;
+                    
+                    const marker = L.marker([latlng.lat, latlng.lng], {
+                        icon: this.createColoredWaypointIcon(waypointType.color, index)
+                    }).addTo(this.map).bindPopup(`
+                        <b>Waypoint ${index}</b><br>
+                        Type: ${waypointType.name}<br>
+                        Lat: ${latlng.lat.toFixed(6)}<br>
+                        Lng: ${latlng.lng.toFixed(6)}
+                    `);
+                    
+                    this.places.push({ 
+                        ...latlng, 
+                        marker, 
+                        type: 'waypoint',
+                        waypointType: waypointType.color,
+                        index 
+                    });
+                    
+                    getElement('wayCount').textContent = this.places.filter(p => p.type === 'waypoint').length;
+                    
+                    // Update connections if we have multiple waypoints
+                    if (this.places.filter(p => p.type === 'waypoint').length > 1) {
+                        this.updateWaypointConnections();
+                    }
+                };
+            }
+            
+            createColoredWaypointIcon(color, index) {
+                return L.divIcon({
+                    className: 'waypoint-marker',
+                    html: `<div class="waypoint-${color}" style="width:28px;height:28px;">${index}</div>`,
+                    iconSize: [28, 28],
+                    iconAnchor: [14, 14]
+                });
+            }
+            
+            updateWaypointConnections() {
+                // Clear existing connections
+                this.clearWaypointConnections();
+                
+                const waypoints = this.places.filter(p => p.type === 'waypoint');
+                
+                // Draw connections between waypoints
+                for (let i = 0; i < waypoints.length - 1; i++) {
+                    const from = waypoints[i];
+                    const to = waypoints[i + 1];
+                    
+                    // Draw pipe-like connection
+                    const connection = L.polyline(
+                        [[from.lat, from.lng], [to.lat, to.lng]],
+                        { 
+                            color: this.getConnectionColor(from.waypointType, to.waypointType),
+                            weight: 4,
+                            opacity: 0.7,
+                            dashArray: '5, 5',
+                            className: 'pipe-connection'
+                        }
+                    ).addTo(this.map);
+                    
+                    // Add to connections array for later management
+                    this.waypointConnections.push(connection);
+                    
+                    // Add direction indicator at midpoint
+                    this.addDirectionIndicator(from, to);
+                    
+                    // Calculate and display distance
+                    this.displayDistance(from, to, i);
+                }
+                
+                // Find and highlight shortest path
+                this.highlightShortestPath();
+            }
+            
+            getConnectionColor(fromColor, toColor) {
+                // Determine connection color based on waypoint colors
+                const colorMap = {
+                    'red-green': '#ff5252',
+                    'green-red': '#ff5252',
+                    'yellow-blue': '#ffeb3b',
+                    'blue-yellow': '#ffeb3b',
+                    'red-blue': '#7c4dff',
+                    'blue-red': '#7c4dff',
+                    'green-yellow': '#64dd17',
+                    'yellow-green': '#64dd17'
+                };
+                
+                return colorMap[`${fromColor}-${toColor}`] || '#9e9e9e';
+            }
+            
+            addDirectionIndicator(from, to) {
+                // Calculate midpoint
+                const midLat = (from.lat + to.lat) / 2;
+                const midLng = (from.lng + to.lng) / 2;
+                
+                // Calculate bearing for arrow direction
+                const y = Math.sin(to.lng - from.lng) * Math.cos(to.lat);
+                const x = Math.cos(from.lat) * Math.sin(to.lat) - 
+                         Math.sin(from.lat) * Math.cos(to.lat) * Math.cos(to.lng - from.lng);
+                const bearing = Math.atan2(y, x) * 180 / Math.PI;
+                
+                // Determine arrow direction
+                let direction;
+                if (bearing >= -45 && bearing < 45) direction = '→';
+                else if (bearing >= 45 && bearing < 135) direction = '↑';
+                else if (bearing >= -135 && bearing < -45) direction = '↓';
+                else direction = '←';
+                
+                // Add direction marker
+                const marker = L.marker([midLat, midLng], {
+                    icon: L.divIcon({
+                        className: 'direction-marker',
+                        html: `<div>${direction}</div>`,
+                        iconSize: [24, 24],
+                        iconAnchor: [12, 12]
+                    })
+                }).addTo(this.map);
+                
+                this.directionIndicators.push(marker);
+            }
+            
+            displayDistance(from, to, index) {
+                const distance = haversineKm(from, to);
+                const midLat = (from.lat + to.lat) / 2;
+                const midLng = (from.lng + to.lng) / 2;
+                
+                // Add distance label
+                const label = L.marker([midLat, midLng], {
+                    icon: L.divIcon({
+                        className: 'distance-label',
+                        html: `<div style="background:white;padding:2px 6px;border-radius:10px;font-size:10px;box-shadow:0 1px 3px rgba(0,0,0,0.2);">${formatDistance(distance)}</div>`,
+                        iconSize: [60, 20],
+                        iconAnchor: [30, 10]
+                    })
+                }).addTo(this.map);
+                
+                this.distanceLabels.push(label);
+            }
+            
+            highlightShortestPath() {
+                // For demo purposes, highlight the first path as shortest
+                // In a real implementation, you would calculate the actual shortest path
+                if (this.waypointConnections.length > 0) {
+                    this.waypointConnections[0].setStyle({
+                        className: 'shortest-path',
+                        weight: 6
+                    });
+                }
+            }
+            
+            clearWaypointConnections() {
+                // Clear existing connections
+                if (this.waypointConnections) {
+                    this.waypointConnections.forEach(conn => this.map.removeLayer(conn));
+                }
+                this.waypointConnections = [];
+                
+                // Clear direction indicators
+                if (this.directionIndicators) {
+                    this.directionIndicators.forEach(ind => this.map.removeLayer(ind));
+                }
+                this.directionIndicators = [];
+                
+                // Clear distance labels
+                if (this.distanceLabels) {
+                    this.distanceLabels.forEach(label => this.map.removeLayer(label));
+                }
+                this.distanceLabels = [];
+            }
+            
+            setupSimulationControls() {
+                const playPauseBtn = getElement('simPlayPause');
+                const stopBtn = getElement('simStop');
+                const speedSlider = getElement('simSpeed');
+                const speedValue = getElement('simSpeedValue');
+                
+                playPauseBtn.addEventListener('click', () => {
+                    if (this.simulation.active) {
+                        this.pauseSimulation();
+                        playPauseBtn.innerHTML = '<i class="fas fa-play"></i>';
+                    } else {
+                        this.startSimulation();
+                        playPauseBtn.innerHTML = '<i class="fas fa-pause"></i>';
+                    }
+                });
+                
+                stopBtn.addEventListener('click', () => {
+                    this.stopSimulation();
+                    playPauseBtn.innerHTML = '<i class="fas fa-play"></i>';
+                });
+                
+                speedSlider.addEventListener('input', (e) => {
+                    this.simulation.speed = parseInt(e.target.value);
+                    speedValue.textContent = `${this.simulation.speed}x`;
+                    
+                    if (this.simulation.active) {
+                        this.restartSimulation();
+                    }
+                });
+            }
+            
+            startSimulation() {
+                if (!this.routeLine) {
+                    this.toast('Please calculate a route first', 'error');
+                    return;
+                }
+                
+                this.simulation.active = true;
+                getElement('simulationControls').classList.add('show');
+                
+                // Create simulation marker
+                this.simulation.marker = L.marker(this.routeLine.getLatLngs()[0], {
+                    icon: L.divIcon({
+                        className: 'simulation-marker',
+                        html: '<div style="width:20px;height:20px;background:#1a73e8;border-radius:50%;border:3px solid white;box-shadow:0 2px 5px rgba(0,0,0,0.3);"></div>',
+                        iconSize: [20, 20],
+                        iconAnchor: [10, 10]
+                    })
+                }).addTo(this.map);
+                
+                // Start animation
+                this.animateSimulation();
+            }
+            
+            pauseSimulation() {
+                this.simulation.active = false;
+                clearInterval(this.simulation.interval);
+            }
+            
+            stopSimulation() {
+                this.pauseSimulation();
+                this.simulation.currentPosition = 0;
+                
+                if (this.simulation.marker) {
+                    this.map.removeLayer(this.simulation.marker);
+                    this.simulation.marker = null;
+                }
+                
+                getElement('simulationControls').classList.remove('show');
+            }
+            
+            restartSimulation() {
+                this.pauseSimulation();
+                this.startSimulation();
+            }
+            
+            animateSimulation() {
+                const points = this.routeLine.getLatLngs();
+                const totalPoints = points.length;
+                const step = Math.max(1, Math.floor(10 / this.simulation.speed));
+                
+                this.simulation.interval = setInterval(() => {
+                    if (this.simulation.currentPosition >= totalPoints - 1) {
+                        this.simulation.currentPosition = 0;
+                    }
+                    
+                    this.simulation.currentPosition += step;
+                    const currentPoint = points[this.simulation.currentPosition];
+                    
+                    // Update marker position
+                    this.simulation.marker.setLatLng(currentPoint);
+                    
+                    // Check if we're crossing a waypoint
+                    this.checkWaypointCrossing(currentPoint);
+                    
+                }, 100);
+            }
+            
+            checkWaypointCrossing(currentPoint) {
+                const waypoints = this.places.filter(p => p.type === 'waypoint');
+                
+                for (const wp of waypoints) {
+                    const distance = haversineKm(
+                        { lat: currentPoint.lat, lng: currentPoint.lng },
+                        { lat: wp.lat, lng: wp.lng }
+                    );
+                    
+                    // If within 50 meters of a waypoint
+                    if (distance < 0.05 && !wp.crossed) {
+                        wp.crossed = true;
+                        this.onWaypointCrossing(wp);
+                    }
+                }
+            }
+            
+            onWaypointCrossing(waypoint) {
+                // Play sound
+                waypointSound.play();
+                
+                // Show notification
+                this.toast(`Crossed waypoint ${waypoint.index} (${waypoint.waypointType})`, 'success');
+                
+                // Highlight the waypoint
+                waypoint.marker.setZIndexOffset(1000);
+                
+                // Apply dice rule to determine next waypoint type
+                this.applyDiceRule(waypoint);
+            }
+            
+            applyDiceRule(waypoint) {
+                const rules = this.colorRules[waypoint.waypointType];
+                
+                // For demo purposes, randomly select next color based on weights
+                // In a real implementation, you would use the dice rule logic
+                const nextColor = rules.next[Math.floor(Math.random() * rules.next.length)];
+                
+                this.toast(`Next waypoint should be: ${nextColor} (Dice rule applied)`, 'info');
+            }
+            
+            setupMobileUI() {
+                if (window.innerWidth > 768) return;
+                
+                // Create mobile bottom sheet
+                const bottomSheet = document.createElement('div');
+                bottomSheet.className = 'mobile-bottom-sheet';
+                bottomSheet.innerHTML = `
+                    <div class="mobile-handle"></div>
+                    <div id="mobileSheetContent"></div>
+                `;
+                document.body.appendChild(bottomSheet);
+                
+                // Create mobile tab bar
+                const tabBar = document.createElement('div');
+                tabBar.className = 'mobile-tab-bar';
+                tabBar.innerHTML = `
+                    <div class="mobile-tab active">
+                        <i class="fas fa-map-marker-alt"></i>
+                        <span>Waypoints</span>
+                    </div>
+                    <div class="mobile-tab">
+                        <i class="fas fa-route"></i>
+                        <span>Routes</span>
+                    </div>
+                    <div class="mobile-tab">
+                        <i class="fas fa-cog"></i>
+                        <span>Settings</span>
+                    </div>
+                `;
+                document.body.appendChild(tabBar);
+                
+                // Move relevant content to mobile sheet
+                const sheetContent = getElement('mobileSheetContent');
+                const sidebarContent = getElement('sidebar').cloneNode(true);
+                sheetContent.appendChild(sidebarContent);
+                
+                // Hide original sidebar on mobile
+                getElement('sidebar').style.display = 'none';
+            }
+            
+            addCheckpostsAlongRoute() {
+                if (!this.routeLine) return;
+                
+                // Clear existing checkposts
+                this.clearCheckposts();
+                
+                const points = this.routeLine.getLatLngs();
+                const checkpostCount = Math.min(5, Math.floor(points.length / 20));
+                
+                for (let i = 1; i <= checkpostCount; i++) {
+                    const index = Math.floor(points.length * (i / (checkpostCount + 1)));
+                    const point = points[index];
+                    
+                    const checkpost = L.marker([point.lat, point.lng], {
+                        icon: L.divIcon({
+                            className: 'checkpost-marker',
+                            html: `<div>CP${i}</div>`,
+                            iconSize: [30, 20],
+                            iconAnchor: [15, 10]
+                        })
+                    }).addTo(this.map).bindPopup(`<b>Checkpost ${i}</b>`);
+                    
+                    this.checkposts.push(checkpost);
+                }
+            }
+            
+            clearCheckposts() {
+                if (this.checkposts) {
+                    this.checkposts.forEach(cp => this.map.removeLayer(cp));
+                }
+                this.checkposts = [];
+            }
+            
+            // Override the buildRoute method to include new features
+            async buildRoute(forceRecalculate = false) {
+                // Original buildRoute code...
+                
+                // After route is built, add new features
+                await this.originalBuildRoute(forceRecalculate);
+                
+                // Add checkposts along the route
+                this.addCheckpostsAlongRoute();
+                
+                // Show simulation controls
+                getElement('simulationControls').classList.add('show');
+            }
+        }
+
+        // Initialize the application
+        let app;
+        document.addEventListener('DOMContentLoaded', () => {
+            app = new QuantumMapsEnhanced();
+        });
+    </script>
+</body>
+</html>

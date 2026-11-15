@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quantum Maps Pro — Complete Fixed Version</title>
+    
+    <!-- External Dependencies -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    
+    <style>
+        /* =============================================================================
+           ENHANCED CSS WITH ALTERNATIVE ROUTES SUPPORT
+        ============================================================================= */
+        :root {
+            --primary: #1a73e8;
+            --primary-weak: rgba(26, 115, 232, 0.12);
+            --secondary: #8e67ff;
+            --success: #0f9d58;
+            --danger: #ea4335;
+            --warning: #fbbc05;
+            --text: #202124;
+            --muted: #5f6368;
+            --card: #ffffff;
+            --bg: #f7f8fb;
+            --radius: 14px;
+            --shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+            --shadow-sm: 0 6px 16px rgba(0, 0, 0, 0.08);
+        }
+
+        * { box-sizing: border-box; }
+        
+        html, body { height: 100%; margin: 0; }
+
+        body {
+            font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            color: var(--text);
+            background: 
+                radial-gradient(1250px 650px at 80% -20%, #e7f0ff 0%, transparent 60%),
+                radial-gradient(1000px 650px at -20% -20%, #e8fff1 0%, transparent 60%),
+                var(--bg);
+            overflow: hidden;
+        }
+
+        /* Header */
+        .header {
+            height: 64px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            padding: 0 18px;
+            background: var(--card);
+            box-shadow: var(--shadow-sm);
+            position: relative;
+            z-index: 1000;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .logo {
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            display: grid;
+            place-items: center;
+            color: #fff;
+            font-weight: 800;
+            background: linear-gradient(135deg, var(--primary), #34a853);
+            box-shadow: inset 0 -6px 18px rgba(0, 0, 0, 0.18);
+        }
+
+        .title {
+            font-weight: 800;
+            letter-spacing: 0.2px;
+        }
+
+        .badge {
+            font-size: 12px;
+            color: #fff;
+            background: var(--primary);
+            padding: 6px 10px;
+            border-radius: 999px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .search {
+            flex: 1;
+            max-width: 640px;
+            position: relative;
+        }
+
+        .search input {
+            width: 100%;
+            height: 42px;
+            padding: 0 44px 0 14px;
+            border-radius: 999px;
+            border: 1px solid #e3e6ea;
+            outline: none;
+            transition: 0.2s;
+            font-size: 14px;
+        }
+
+        .search input:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 4px var(--primary-weak);
+        }
+
+        .search .icon {
+            position: absolute;
+            right: 14px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--muted);
+        }
+
+        .actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .circle-btn {
+            width: 40px;
+            height: 40px;
+            border: 0;
+            border-radius: 50%;
+            background: #f1f3f4;
+            display: grid;
+            place-items: center;
+            cursor: pointer;
+            transition: 0.15s;
+        }
+
+        .circle-btn:hover {
+            background: #e7eaee;
+        }
+
+        /* Layout */
+        .wrap {
+            display: flex;
+            height: calc(100% - 64px);
+        }
+
+        .sidebar {
+            width: 420px;
+            max-width: 92vw;
+            background: var(--card);
+            box-shadow: var(--shadow);
+            overflow-y: auto;
+            position: relative;
+            z-index: 900;
+        }
+
+        .map {
+            flex: 1;
+            position: relative;
+        }
+
+        #map {
+            position: absolute;
+            inset: 0;
+        }
+
+        /* Cards */
+        .card {
+            border-bottom: 1px solid #eef0f4;
+        }
+
+        .card .head {
+            padding: 16px 18px;
+            border-bottom: 1px solid #eef0f4;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            background: linear-gradient(135deg, #fafbff 0%, #f5f7fa 100%);
+        }
+
+        .card .body {
+            padding: 18px;
+        }
+
+        /* Form elements */
+        .row {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            margin-bottom: 16px;
+        }
+
+        .label {
+            font-size: 13px;
+            color: var(--muted);
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .input {
+            position: relative;
+        }
+
+        .input input {
+            width: 100%;
+            height: 42px;
+            border: 1px solid #e3e6ea;
+            border-radius: 10px;
+            padding: 0 12px;
+            outline: none;
+            transition: 0.2s;
+            font-size: 14px;
+        }
+
+        .input input:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 4px rgba(26, 115, 232, 0.08);
+        }
+
+        .btn {
+            height: 42px;
+            border-radius: 10px;
+            border: 0;
+            cursor: pointer;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            transition: 0.2s;
+            font-size: 14px;
+        }
+
+        .btn.primary {
+            background: var(--primary);
+            color: #fff;
+        }
+
+        .btn.primary:hover {
+            background: #1557b0;
+        }
+
+        .btn.secondary {
+            background: var(--secondary);
+            color: #fff;
+        }
+
+        .btn.secondary:hover {
+            background: #7c5ce8;
+        }
+
+        .btn.ghost {
+            background: #f3f6fb;
+            color: var(--text);
+        }
+
+        .btn.ghost:hover {
+            background: #e8ecf0;
+        }
+
+        .btn.ghost.active {
+            background: #e9f1ff;
+            color: var(--primary);
+        }
+
+        .btns {
+            display: flex;
+            gap: 10px;
+        }
+
+        /* Dropdown */
+        .dropdown {
+            position: absolute;
+            top: calc(100% + 4px);
+            left: 0;
+            right: 0;
+            background: var(--card);
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+            display: none;
+            max-height: 260px;
+            overflow: auto;
+            z-index: 1200;
+        }
+
+        .dropdown .item {
+            padding: 10px 12px;
+            border-bottom: 1px solid #f4f6f9;
+            cursor: pointer;
+            transition: 0.15s;
+        }
+
+        .dropdown .item:last-child {
+            border-bottom: 0;
+        }
+
+        .dropdown .item:hover {
+            background: #f8f9fa;
+        }
+
+        .dropdown .name {
+            font-weight: 700;
+            font-size: 14px;
+        }
+
+        .dropdown .addr {
+            font-size: 12px;
+            color: var(--muted);
+            margin-top: 2px;
+        }
+
+        /* Waypoints list */
+        .waypoint-list {
+            margin-top: 12px;
+        }
+
+        .waypoint-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 12px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
+
+        .waypoint-item .info {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .waypoint-item .number {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: var(--warning);
+            color: white;
+            display: grid;
+            place-items: center;
+            font-weight: bold;
+            font-size: 12px;
+        }
+
+        .waypoint-item .remove {
+            background: none;
+            border: none;
+            color: var(--danger);
+            cursor: pointer;
+            padding: 4px;
+            border-radius: 4px;
+            transition: 0.15s;
+        }
+
+        .waypoint-item .remove:hover {
+            background: rgba(234, 67, 53, 0.1);
+        }
+
+        /* ENHANCED: Alternative Routes Section */
+        .alt-routes {
+            display: none;
+        }
+
+        .alt-routes.visible {
+            display: block;
+        }
+
+        .route-option {
+            padding: 14px;
+            border: 2px solid #e3e6ea;
+            border-radius: 12px;
+            margin-bottom: 12px;
+            cursor: pointer;
+            transition: 0.2s;
+            background: var(--card);
+        }
+
+        .route-option:hover {
+            border-color: #d0d5dd;
+            background: #fafbff;
+        }
+
+        .route-option.active {
+            border-color: var(--primary);
+            background: var(--primary-weak);
+            box-shadow: 0 0 0 1px var(--primary-weak);
+        }
+
+        .route-option.primary {
+            border-color: var(--success);
+            background: rgba(15, 157, 88, 0.05);
+        }
+
+        .route-option.primary.active {
+            border-color: var(--success);
+            background: rgba(15, 157, 88, 0.12);
+        }
+
+        .route-option .route-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 10px;
+        }
+
+        .route-option .route-title {
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .route-option .route-badge {
+            font-size: 10px;
+            font-weight: 800;
+            padding: 3px 8px;
+            border-radius: 999px;
+            text-transform: uppercase;
+        }
+
+        .route-option .route-badge.primary {
+            background: var(--success);
+            color: white;
+        }
+
+        .route-option .route-badge.alternative {
+            background: var(--secondary);
+            color: white;
+        }
+
+        .route-option .route-stats {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+            font-size: 12px;
+            text-align: center;
+        }
+
+        .route-option .stat {
+            padding: 6px;
+            background: rgba(255, 255, 255, 0.5);
+            border-radius: 6px;
+        }
+
+        .route-option .stat .value {
+            font-weight: 700;
+            color: var(--text);
+            display: block;
+            font-size: 14px;
+        }
+
+        .route-option .stat .label {
+            color: var(--muted);
+            font-size: 10px;
+            margin-top: 2px;
+        }
+
+        /* Status and controls */
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 12px;
+            background: #f7f9fc;
+            border-radius: 12px;
+            margin-top: 16px;
+            font-weight: 600;
+        }
+
+        .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--success);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.15); opacity: 0.75; }
+        }
+
+        /* Loading and overlays */
+        .loading {
+            position: absolute;
+            inset: 0;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            backdrop-filter: blur(6px);
+            background: rgba(255, 255, 255, 0.7);
+            z-index: 1600;
+        }
+
+        .spinner {
+            width: 58px;
+            height: 58px;
+            border-radius: 50%;
+            border: 4px solid transparent;
+            border-top-color: var(--primary);
+            border-right-color: var(--secondary);
+            animation: spin 1.2s linear infinite;
+            position: relative;
+        }
+
+        .spinner::after {
+            content: "";
+            position: absolute;
+            inset: 8px;
+            border-radius: 50%;
+            border: 3px solid transparent;
+            border-bottom-color: var(--warning);
+            border-left-color: var(--danger);
+            animation: spin 1.2s linear infinite reverse;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Toast notifications */
+        .alert {
+            position: fixed;
+            top: 18px;
+            right: 18px;
+            background: var(--primary);
+            color: #fff;
+            border-radius: 12px;
+            padding: 12px 16px;
+            display: none;
+            align-items: center;
+            gap: 10px;
+            box-shadow: var(--shadow);
+            z-index: 3000;
+            font-weight: 600;
+            min-width: 250px;
+            max-width: 400px;
+        }
+
+        .alert.success {
+            background: linear-gradient(135deg, #18a566, #0f9d58);
+        }
+
+        .alert.error {
+            background: linear-gradient(135deg, #ff6b6b, #ea4335);
+        }
+
+        .alert.info {
+            background: linear-gradient(135deg, #5a8cff, #1a73e8);
+        }
+
+        .alert.warning {
+            background: linear-gradient(135deg, #ffc107, #fbbc05);
+            color: #000;
+        }
+
+        /* Map overlays */
+        .floating-info {
+            position: absolute;
+            left: 16px;
+            bottom: 16px;
+            min-width: 300px;
+            background: var(--card);
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+            padding: 16px;
+            display: none;
+            z-index: 1500;
+            border: 1px solid rgba(255, 255, 255, 0.8);
+        }
+
+        .floating-info .info-title {
+            font-weight: 800;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 12px;
+            color: var(--text);
+        }
+
+        .floating-info .info-grid {
+            display: grid;
+            grid-template-columns: auto 1fr;
+            gap: 6px 14px;
+            font-weight: 600;
+        }
+
+        .floating-info .info-label {
+            color: var(--muted);
+            font-size: 13px;
+        }
+
+        .floating-info .info-value {
+            color: var(--text);
+            font-size: 14px;
+        }
+
+        /* Responsive design */
+        @media (max-width: 1024px) {
+            .sidebar {
+                width: 380px;
+            }
+            .search {
+                max-width: 350px;
+            }
+        }
+
+        @media (max-width: 860px) {
+            .wrap {
+                flex-direction: column;
+            }
+            
+            .sidebar {
+                width: 100%;
+                height: 50vh;
+                border-top-left-radius: 18px;
+                border-top-right-radius: 18px;
+                position: absolute;
+                bottom: 0;
+                left: 0;
+                right: 0;
+                z-index: 1200;
+            }
+            
+            .header {
+                padding: 0 12px;
+                gap: 12px;
+            }
+            
+            .search {
+                max-width: none;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .header {
+                height: 56px;
+                padding: 0 8px;
+                gap: 8px;
+            }
+            
+            .sidebar {
+                height: 45vh;
+            }
+            
+            .logo {
+                width: 32px;
+                height: 32px;
+                font-size: 14px;
+            }
+            
+            .badge {
+                display: none;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Header -->
+    <header class="header">
+        <div class="brand">
+            <div class="logo">Q</div>
+            <div>
+                <div class="title">Quantum Maps Pro</div>
+                <div class="badge">
+                    <i class="fa-solid fa-atom"></i> Quantum Enhanced
+                </div>
+            </div>
+        </div>
+
+        <div class="search">
+            <input id="globalSearch" placeholder="Search any place or address…" autocomplete="off">
+            <i class="fa-solid fa-magnifying-glass icon"></i>
+            <div class="dropdown" id="globalDropdown"></div>
+        </div>
+
+        <div class="actions">
+            <button class="circle-btn" id="locBtn" title="Go to my location">
+                <i class="fa-solid fa-location-crosshairs"></i>
+            </button>
+            <button class="circle-btn" title="Settings">
+                <i class="fa-solid fa-cog"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main content -->
+    <div class="wrap">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <!-- Directions -->
+            <section class="card">
+                <div class="head">
+                    <div>
+                        <i class="fa-solid fa-route"></i> Directions
+                    </div>
+                </div>
+                <div class="body">
+                    <div class="row">
+                        <div class="input">
+                            <label class="label">
+                                <i class="fa-solid fa-location-dot" style="color:var(--success)"></i> From
+                            </label>
+                            <input id="fromInput" placeholder="Select starting point" autocomplete="off">
+                            <div class="dropdown" id="fromDropdown"></div>
+                        </div>
+
+                        <div class="input">
+                            <label class="label">
+                                <i class="fa-solid fa-flag-checkered" style="color:var(--danger)"></i> To
+                            </label>
+                            <input id="toInput" placeholder="Select destination" autocomplete="off">
+                            <div class="dropdown" id="toDropdown"></div>
+                        </div>
+                    </div>
+
+                    <div class="btns">
+                        <button class="btn primary" id="routeBtn">
+                            <i class="fa-solid fa-directions"></i> Get Directions
+                        </button>
+                        <button class="btn ghost" id="clearBtn">
+                            <i class="fa-solid fa-xmark"></i> Clear
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Waypoints -->
+            <section class="card">
+                <div class="head">
+                    <div>
+                        <i class="fa-solid fa-map-pins"></i> Waypoints
+                    </div>
+                    <span id="waypointCount" class="route-badge alternative">0</span>
+                </div>
+                <div class="body">
+                    <div class="input">
+                        <label class="label">Add waypoint</label>
+                        <input id="waypointInput" placeholder="Search for a place to add..." autocomplete="off">
+                        <div class="dropdown" id="waypointDropdown"></div>
+                    </div>
+                    <div class="waypoint-list" id="waypointList"></div>
+                </div>
+            </section>
+
+            <!-- ENHANCED: Alternative Routes -->
+            <section class="card">
+                <div class="head">
+                    <div>
+                        <i class="fa-solid fa-code-fork"></i> Route Options
+                    </div>
+                    <span id="routeCount" class="route-badge primary">0</span>
+                </div>
+                <div class="body">
+                    <div class="alt-routes" id="altRoutes">
+                        <p style="color: var(--muted); text-align: center; font-size: 14px; margin: 20px 0;">
+                            Get directions to see route options
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Quantum Controls -->
+            <section class="card">
+                <div class="head">
+                    <div>
+                        <i class="fa-solid fa-atom"></i> Quantum Settings
+                    </div>
+                </div>
+                <div class="body">
+                    <div style="display: flex; flex-direction: column; gap: 12px;">
+                        <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px; background: #f7f9fc; border-radius: 12px;">
+                            <span style="font-weight: 600;">
+                                <i class="fa-solid fa-atom"></i> Quantum Optimization
+                            </span>
+                            <label style="position: relative; width: 50px; height: 28px;">
+                                <input type="checkbox" id="quantumMode" checked style="opacity: 0; width: 0; height: 0;">
+                                <span style="position: absolute; inset: 0; border-radius: 999px; background: #d9dee3; transition: 0.3s; cursor: pointer;" onclick="toggleQuantum()"></span>
+                            </label>
+                        </div>
+                        
+                        <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px; background: #f7f9fc; border-radius: 12px;">
+                            <span style="font-weight: 600;">
+                                <i class="fa-solid fa-traffic-light"></i> Traffic Consideration
+                            </span>
+                            <label style="position: relative; width: 50px; height: 28px;">
+                                <input type="checkbox" id="trafficMode" checked style="opacity: 0; width: 0; height: 0;">
+                                <span style="position: absolute; inset: 0; border-radius: 999px; background: #d9dee3; transition: 0.3s; cursor: pointer;" onclick="toggleTraffic()"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="status">
+                        <span class="dot"></span>
+                        <span id="status">Quantum systems ready</span>
+                    </div>
+                </div>
+            </section>
+        </aside>
+
+        <!-- Map -->
+        <main class="map">
+            <div id="map"></div>
+            
+            <!-- Route Information -->
+            <div class="floating-info" id="routeInfo">
+                <div class="info-title">
+                    <i class="fa-solid fa-route"></i> Active Route
+                </div>
+                <div class="info-grid">
+                    <div class="info-label">Distance</div>
+                    <div class="info-value" id="infoDistance">—</div>
+                    <div class="info-label">Duration</div>
+                    <div class="info-value" id="inf

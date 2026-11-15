@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quantum Maps Pro - Navigation Simulation</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+    <style>
+        :root {
+            --primary: #1a73e8;
+            --primary-weak: rgba(26, 115, 232, 0.12);
+            --success: #0f9d58;
+            --danger: #ea4335;
+            --warning: #fbbc05;
+            --text: #202124;
+            --muted: #5f6368;
+            --card: #ffffff;
+            --bg: #f7f8fb;
+            --radius: 14px;
+            --shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+            --shadow-sm: 0 6px 16px rgba(0, 0, 0, 0.08);
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(1250px 650px at 80% -20%, #e7f0ff 0%, transparent 60%),
+                       radial-gradient(1000px 650px at -20% -20%, #e8fff1 0%, transparent 60%),
+                       var(--bg);
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        .header {
+            height: 64px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            padding: 0 18px;
+            background: var(--card);
+            box-shadow: var(--shadow-sm);
+            position: relative;
+            z-index: 1000;
+        }
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .logo {
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            display: grid;
+            place-items: center;
+            color: #fff;
+            font-weight: 800;
+            background: linear-gradient(135deg, var(--primary), #34a853);
+            box-shadow: inset 0 -6px 18px rgba(0, 0, 0, 0.18);
+        }
+        .title {
+            font-weight: 800;
+            letter-spacing: 0.2px;
+        }
+        #map-container {
+            position: relative;
+            width: 1000px;
+            height: 700px;
+            margin: 20px auto;
+            background-color: var(--card);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            overflow: hidden;
+        }
+        .location {
+            position: absolute;
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 14px;
+            color: white;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+            border: 3px solid white;
+            z-index: 10;
+        }
+        #start {
+            background-color: var(--success);
+            top: 325px;
+            left: 50px;
+        }
+        #end {
+            background-color: var(--danger);
+            top: 325px;
+            left: 890px;
+        }
+        .waypoint {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background-color: var(--primary);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            border: 2px solid white;
+            box-shadow: var(--shadow-sm);
+            z-index: 5;
+        }
+        .road {
+            position: absolute;
+            height: 8px;
+            transform-origin: left center;
+            transition: all 0.3s ease;
+        }
+        .road.green { background-color: var(--success); }
+        .road.red { background-color: var(--danger); }
+        .road.yellow { background-color: var(--warning); }
+        .road.blue { background-color: var(--primary); }
+        .distance {
+            position: absolute;
+            background-color: rgba(255, 255, 255, 0.9);
+            padding: 4px 8px;
+            border-radius: 6px;
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--text);
+            box-shadow: var(--shadow-sm);
+            z-index: 4;
+        }
+        .vehicle {
+            position: absolute;
+            font-size: 24px;
+            filter: drop-shadow(0 2px 4px rgba(0,0,0,0.2));
+            z-index: 6;
+        }
+        .arrow {
+            position: absolute;
+            font-size: 20px;
+            color: var(--text);
+            filter: drop-shadow(0 1px 2px rgba(0,0,0,0.1));
+            z-index: 3;
+        }
+        .dice, .sound {
+            position: absolute;
+            font-size: 20px;
+            filter: drop-shadow(0 1px 2px rgba(0,0,0,0.1));
+            z-index: 7;
+            cursor: pointer;
+            transition: transform 0.2s ease;
+        }
+        .dice:hover, .sound:hover {
+            transform: scale(1.2);
+        }
+        .stats {
+            position: absolute;
+            top: 16px;
+            right: 16px;
+            background: var(--card);
+            border-radius: var(--radius);
+            padding: 16px;
+            box-shadow: var(--shadow);
+            z-index: 20;
+        }
+        .stats-title {
+            font-weight: 800;
+            margin-bottom: 8px;
+            color: var(--text);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: auto 1fr;
+            gap: 6px 14px;
+            font-size: 14px;
+        }
+        .stats-label {
+            color: var(--muted);
+            font-weight: 600;
+        }
+        .stats-value {
+            color: var(--text);
+            font-weight: 700;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div class="brand">
+            <div class="logo">Q</div>
+            <div class="title">Quantum Maps Pro</div>
+        </div>
+    </div>
+    <div id="map-container">
+        <div id="start" class="location">ST</div>
+        <div id="end" class="location">END</div>
+        <div class="stats">
+            <div class="stats-title">
+                <i class="fa-solid fa-chart-line"></i> Route Analysis
+            </div>
+            <div class="stats-grid">
+                <div class="stats-label">Algorithm</div>
+                <div class="stats-value">Dijkstra</div>
+                <div class="stats-label">Routes</div>
+                <div class="stats-value">4</div>
+                <div class="stats-label">Waypoints</div>
+                <div class="stats-value">12</div>
+                <div class="stats-label">Best Route</div>
+                <div class="stats-value" style="color: var(--success);">Route 1</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const graph = {
+            'ST': { 'W1': 7, 'W4': 10, 'W7': 12, 'W10': 15 },
+            'W1': { 'ST': 7, 'W2': 5 },
+            'W2': { 'W1': 5, 'W3': 6 },
+            'W3': { 'W2': 6, 'END': 8 },
+            'W4': { 'ST': 10, 'W5': 5 },
+            'W5': { 'W4': 5, 'W6': 7 },
+            'W6': { 'W5': 7, 'END': 9 },
+            'W7': { 'ST': 12, 'W8': 4 },
+            'W8': { 'W7': 4, 'W9': 5 },
+            'W9': { 'W8': 5, 'END': 10 },
+            'W10': { 'ST': 15, 'W11': 6 },
+            'W11': { 'W10': 6, 'W12': 7 },
+            'W12': { 'W11': 7, 'END': 8 },
+            'END': { 'W3': 8, 'W6': 9, 'W9': 10, 'W12': 8 }
+        };
+
+        const positions = {
+            'ST': { x: 80, y: 350 },
+            'W1': { x: 200, y: 100 },
+            'W2': { x: 400, y: 100 },
+            'W3': { x: 650, y: 100 },
+            'W4': { x: 250, y: 250 },
+            'W5': { x: 450, y: 250 },
+            'W6': { x: 700, y: 250 },
+            'W7': { x: 220, y: 450 },
+            'W8': { x: 420, y: 450 },
+            'W9': { x: 670, y: 450 },
+            'W10': { x: 280, y: 600 },
+            'W11': { x: 480, y: 600 },
+            'W12': { x: 730, y: 600 },
+            'END': { x: 920, y: 350 }
+        };
+
+        const routes = [
+            ['ST', 'W1', 'W2', 'W3', 'END'],
+            ['ST', 'W4', 'W5', 'W6', 'END'],
+            ['ST', 'W7', 'W8', 'W9', 'END'],
+            ['ST', 'W10', 'W11', 'W12', 'END']
+        ];
+
+        const routeColors = ['red', 'yellow', 'blue'];
+
+        function dijkstra(graph, startNode) {
+            let distances = {};
+            let prev = {};
+            let pq = new PriorityQueue();
+
+            distances[startNode] = 0;
+            pq.enqueue(startNode, 0);
+
+            Object.keys(graph).forEach(node => {
+                if (node !== startNode) distances[node] = Infinity;
+                prev[node] = null;
+            });
+
+            while (!pq.isEmpty()) {
+                let minNode = pq.dequeue();
+                let currNode = minNode.data;
+
+                Object.keys(graph[currNode]).forEach(neighbor => {
+                    let newDist = distances[currNode] + graph[currNode][neighbor];
+                    if (newDist < distances[neighbor]) {
+                        distances[neighbor] = newDist;
+                        prev[neighbor] = currNode;
+                        pq.enqueue(neighbor, newDist);
+                    }
+                });
+            }
+            return { distances, prev };
+        }
+
+        class PriorityQueue {
+            constructor() { this.collection = []; }
+            enqueue(element, priority) {
+                var queenElement = { data: element, priority: priority };
+                var added = false;
+                for (var i = 0; i < this.collection.length; i++) {
+                    if (queenElement.priority < this.collection[i].priority) {
+                        this.collection.splice(i, 0, queenElement);
+                        added = true;
+                        break;
+                    }
+                }
+                if (!added) {
+                    this.collection.push(queenElement);
+                }
+            }
+            dequeue() { return this.collection.shift(); }
+            isEmpty() { return (this.collection.length === 0); }
+        }
+
+        function getPath(prev, startNode, endNode) {
+            const path = [];
+            let at = endNode;
+            while (at !== null) {
+                path.unshift(at);
+                at = prev[at];
+            }
+            if (path[0] === startNode) {
+                return path;
+            }
+            return null;
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const mapContainer = document.getElementById('map-container');
+            const { distances, prev } = dijkstra(graph, 'ST');
+            const shortestPath = getPath(prev, 'ST', 'END');
+
+            let otherRoutes = routes.filter(r => JSON.stringify(r) !== JSON.stringify(shortestPath));
+
+            drawPath(shortestPath, 'green', true);
+            otherRoutes.forEach((route, i) => {
+                drawPath(route, routeColors[i], false);
+            });
+
+            function drawPath(path, color, isShortest) {
+                for (let i = 0; i < path.length - 1; i++) {
+                    const start = positions[path[i]];
+                    const end = positions[path[i+1]];
+                    drawRoad(start, end, color);
+                    if (i < path.length - 1) {
+                        addArrow(start, end);
+                    }
+                }
+                path.forEach((node, index) => {
+                    if (node !== 'ST' && node !== 'END') {
+                        drawWaypoint(node, isShortest, index);
+                    }
+                });
+            }
+
+            function drawRoad(start, end, color) {
+                const length = Math.sqrt(Math.pow(end.x - start.x, 2) + Math.pow(end.y - start.y, 2));
+                const angle = Math.atan2(end.y - start.y, end.x - start.x) * 180 / Math.PI;
+                const road = document.createElement('div');
+                road.className = `road ${color}`;
+                road.style.width = `${length}px`;
+                road.style.left = `${start.x}px`;
+                road.style.top = `${start.y + 25}px`;
+                road.style.transform = `rotate(${angle}deg)`;
+                mapContainer.appendChild(road);
+
+                const distanceLabel = document.createElement('div');
+                distanceLabel.className = 'distance';
+                const node1 = Object.keys(positions).find(key => positions[key] === start);
+                const node2 = Object.keys(positions).find(key => positions[key] === end);
+                distanceLabel.innerText = `${graph[node1][node2]} km`;
+                distanceLabel.style.left = `${(start.x + end.x) / 2}px`;
+                distanceLabel.style.top = `${(start.y + end.y) / 2 + 15}px`;
+                mapContainer.appendChild(distanceLabel);
+            }
+
+            function drawWaypoint(node, isShortest, index) {
+                const pos = positions[node];
+                const waypoint = document.createElement('div');
+                waypoint.className = 'waypoint';
+                waypoint.innerText = `W${index}`;
+                waypoint.style.left = `${pos.x}px`;
+                waypoint.style.top = `${pos.y}px`;
+                mapContainer.appendChild(waypoint);
+
+                const dice = document.createElement('div');
+                dice.className = 'dice';
+                dice.innerHTML = '🎲';
+                dice.style.left = `${pos.x + 40}px`;
+                dice.style.top = `${pos.y}px`;
+                dice.title = 'Roll dice at this checkpoint';
+                mapContainer.appendChild(dice);
+
+                const sound = document.createElement('div');
+                sound.className = 'sound';
+                sound.innerHTML = '🔊';
+                sound.style.left = `${pos.x + 40}px`;
+                sound.style.top = `${pos.y + 20}px`;
+                sound.title = 'Sound alert at this waypoint';
+                mapContainer.appendChild(sound);
+            }
+
+            function addArrow(start, end) {
+                const midX = (start.x + end.x) / 2;
+                const midY = (start.y + end.y) / 2;
+                const angle = Math.atan2(end.y - start.y, end.x - start.x) * 180 / Math.PI;
+                const arrow = document.createElement('div');
+                arrow.className = 'arrow';
+                arrow.innerHTML = '➡';
+                arrow.style.left = `${midX}px`;
+                arrow.style.top = `${midY}px`;
+                arrow.style.transform = `translate(-50%, -50%) rotate(${angle}deg)`;
+                mapContainer.appendChild(arrow);
+            }
+
+            const vehicles = [
+                { type: '🚗', path: routes[0] },
+                { type: '🚌', path: routes[1] },
+                { type: '🚲', path: routes[2] }
+            ];
+
+            vehicles.forEach(v => {
+                const pos = positions[v.path[1]];
+                const vehicle = document.createElement('div');
+                vehicle.className = 'vehicle';
+                vehicle.innerHTML = v.type;
+                vehicle.style.left = `${pos.x - 30}px`;
+                vehicle.style.top = `${pos.y - 30}px`;
+                mapContainer.appendChild(vehicle);
+            });
+
+            // Add interactivity to dice and sound icons
+            document.querySelectorAll('.dice').forEach(dice => {
+                dice.addEventListener('click', () => {
+                    const roll = Math.floor(Math.random() * 6) + 1;
+                    alert(`You rolled a ${roll}!`);
+                });
+            });
+
+            document.querySelectorAll('.sound').forEach(sound => {
+                sound.addEventListener('click', () => {
+                    alert('Sound alert triggered at this waypoint!');
+                });
+            });
+        });
+    </script>
+</body>
+</html>
