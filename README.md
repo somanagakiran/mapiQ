@@ -19,10 +19,10 @@ All figures are measured and reproducible with `python qroute/benchmarks/run_ben
 
 | Problem | Qubits | Every shot valid | Optimal shots | Random guess | **Amplification** |
 |---|---|---|---|---|---|
-| Ambulance placement, 4 of 14 sites | 14 | yes | 2.7% | 0.1% | **21.4×** |
-| Ambulance placement, 3 of 10 sites | 10 | yes | 15.8% | 4.5% | **14.2×** |
-| Route, 6 stops (compact encoding) | 5 | yes | 25.3% | 4.2% | **6.1×** |
-| Route, 6 stops, **IBM Torino noise model** | 5 | yes | 11.7% | 4.2% | **2.8×** |
+| Ambulance placement, 4 of 14 sites | 14 | yes | 2.6% | 0.1% | **21.0×** |
+| Ambulance placement, 3 of 10 sites | 10 | yes | 21.3% | 4.5% | **14.7×** |
+| Route, 6 stops (compact encoding) | 5 | yes | 26.0% | 4.2% | **6.2×** |
+| Route, 6 stops, **real IBM Torino chip noise** | 5 | yes | 11.7% | 4.2% | **2.8×** |
 | Route, 6 stops (textbook one-hot QUBO) | 16 | no | 1.9% | 4.2% | **0.4×** |
 
 **What the numbers say:**

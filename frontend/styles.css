@@ -353,3 +353,14 @@ dialog form { display: flex; flex-direction: column; gap: 12px; } dialog h3 { ma
   .rail button svg { padding: 3px 10px; }
   .side { bottom: 60px; } .view { bottom: 60px; }
 }
+
+/* navigation start animation + mode button */
+.navload { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  background: rgba(10, 14, 24, .78); color: #fff; backdrop-filter: blur(4px); animation: fadein .2s ease; }
+.navload b { font-size: 18px; } .navload span { color: #c4cad6; font-size: 13px; }
+.navload .pulse { width: 74px; height: 74px; border-radius: 50%; background: var(--brand); display: grid; place-items: center; animation: navpulse 1s ease-in-out infinite; }
+.navload .pulse svg { width: 34px; height: 34px; color: #fff; }
+@keyframes navpulse { 0% { box-shadow: 0 0 0 0 rgba(26,92,255,.6); transform: scale(.94); } 70% { box-shadow: 0 0 0 26px rgba(26,92,255,0); transform: scale(1); } 100% { box-shadow: 0 0 0 0 rgba(26,92,255,0); transform: scale(.94); } }
+@keyframes fadein { from { opacity: 0; } }
+.nbtn.mode { padding: 0 14px; }
+.nbtn.mode.live { background: #0c9b6a; border-color: #0c9b6a; }

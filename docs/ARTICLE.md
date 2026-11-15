@@ -33,7 +33,7 @@ A second trap: Aer's `SamplerV2` exposes an `AerSimulator` target that accepts a
 
 ## 4. Noise
 
-On `FakeTorino` (calibrated noise from a real 133-qubit Heron device), with transpiler and simulator seeds fixed:
+On IBM Torino's real calibration data (calibrated noise from a real 133-qubit Heron device), with transpiler and simulator seeds fixed:
 
 | Circuit | 2-qubit gates (ideal → device) | Optimal shots ideal → noisy | Amplification (noisy) |
 |---|---|---|---|

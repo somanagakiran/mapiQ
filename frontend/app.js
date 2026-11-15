@@ -55,7 +55,13 @@
   };
 
   // ================================================================ map
-  const VECTOR = "https://tiles.openfreemap.org/styles/liberty";
+  // Pre-rendered street tiles load far faster than vector maps (no client-side drawing).
+  const STREETS = {
+    version: 8,
+    sources: { st: { type: "raster", tileSize: 256, maxzoom: 16, attribution: "Tiles © Esri: Esri, HERE, Garmin, © OpenStreetMap contributors",
+      tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}"] } },
+    layers: [{ id: "st", type: "raster", source: "st" }],
+  };
   const SATELLITE = {
     version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
     sources: {
@@ -66,7 +72,7 @@
     layers: [{ id: "sat", type: "raster", source: "sat" }, { id: "lbl", type: "raster", source: "lbl" }],
   };
   const map = new maplibregl.Map({
-    container: "map", style: VECTOR, center: [78.4867, 17.385], zoom: 11, pitch: 0,
+    container: "map", style: STREETS, center: [78.4867, 17.385], zoom: 11, pitch: 0,
     attributionControl: { compact: true }, maxPitch: 70, fadeDuration: 0,
   });
   const setStyle = (style) => map.setStyle(style, { diff: false });   // full reload re-fires "style.load"
@@ -93,9 +99,10 @@
     if (D.active) D.paintRoute(true);
   }
   function add3D() {
-    if (!map.getSource("openmaptiles") || map.getLayer("b3d")) return;
+    if (map.getLayer("b3d")) return;
+    if (!map.getSource("omt")) map.addSource("omt", { type: "vector", url: "https://tiles.openfreemap.org/planet" });
     const before = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
-    map.addLayer({ id: "b3d", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 14,
+    map.addLayer({ id: "b3d", type: "fill-extrusion", source: "omt", "source-layer": "building", minzoom: 14,
       paint: { "fill-extrusion-color": D.active ? "#2a3347" : "#dcdfe5", "fill-extrusion-opacity": 0.8,
         "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8], "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0] } }, before);
   }
@@ -125,7 +132,7 @@
   $$(".basemap button").forEach((b) => b.onclick = () => {
     if (S.base === b.dataset.base) return;
     S.base = b.dataset.base; $$(".basemap button").forEach((x) => x.classList.toggle("on", x === b));
-    setStyle(S.base === "sat" ? SATELLITE : VECTOR);
+    setStyle(S.base === "sat" ? SATELLITE : STREETS);
   });
   function setSide(open) { document.body.classList.toggle("side-closed", !open); store.set("mapiq_side", open ? "1" : "0"); }
   $("#sideToggle").onclick = $("#sideHandle").onclick = () => setSide(document.body.classList.contains("side-closed"));
@@ -167,6 +174,7 @@
       return { name: j.name || [a.house_number, a.road].filter(Boolean).join(" ") || a.neighbourhood || a.suburb || (j.display_name || "").split(",")[0], addr: j.display_name || "" };
     } catch { return { name: `${lat.toFixed(5)}, ${lng.toFixed(5)}`, addr: "" }; }
   }
+  const ampText = (a, what) => a >= 1.05 ? `the best ${what} ${fmt(a, 1)}× more often than random guessing` : `the best ${what} about as often as random guessing (noise on this chip)`;
   const short = (r) => r.name || r.display_name.split(",")[0];
   function attachSuggest(input, box, onPick) {
     let t, items = [], act = -1;
@@ -487,7 +495,7 @@
       const sol = S.qres.solution, warn = !sol.is_optimal;
       badge.className = "qbadge" + (warn ? " warn" : ""); badge.hidden = false;
       badge.innerHTML = `<svg class="i"><use href="#i-atom"/></svg><span>` + (q?.type === "qaoa"
-        ? `<b>Stop order optimised with quantum computing.</b> QAOA on ${q.encoding.num_qubits} qubits measured the best of ${q.encoding.valid_solutions.toLocaleString()} possible orders ${fmt(q.amplification, 1)}× more often than random guessing${sol.is_optimal ? ", and an exact check confirms it is the best order." : ". It is within " + fmt((sol.km / sol.optimal_km - 1) * 100, 1) + "% of the best order."}`
+        ? `<b>Stop order optimised with quantum computing.</b> QAOA on ${q.encoding.num_qubits} qubits measured ${ampText(q.amplification, "of " + q.encoding.valid_solutions.toLocaleString() + " possible orders")}${sol.is_optimal ? ", and an exact check confirms it is the best order." : ". It is within " + fmt((sol.km / sol.optimal_km - 1) * 100, 1) + "% of the best order."}`
         : q?.type === "qlns" ? `<b>Stop order optimised with a hybrid quantum method.</b> ${q.qaoa_calls} small quantum circuits re-ordered groups of stops${sol.is_optimal ? "; an exact check confirms the order is the best." : "."}`
         : `<b>Stop order optimised</b> with an exact classical solver.`) + `</span>`;
       $("#altBtn").hidden = !(q?.type === "qaoa");
@@ -653,11 +661,34 @@
     const covered = (site) => sol.assignment.filter((a) => a.site === site && a.covered).length;
     $("#pList").innerHTML = sol.sites.map((s) => `<li><span class="n to">${s + 1}</span><span class="nm">${esc(S.sites[s].name)}</span><span class="t">${covered(s)} places in time</span></li>`).join("");
     const b = $("#pQ"); b.hidden = !q; b.className = "qbadge" + (sol.is_optimal ? "" : " warn");
-    if (q) b.innerHTML = `<svg class="i"><use href="#i-atom"/></svg><span><b>Chosen with quantum computing.</b> ${q.encoding.num_qubits} qubits, one per site. Out of ${q.encoding.valid_solutions.toLocaleString()} possible plans, the best was measured ${fmt(q.amplification, 1)}× more often than random guessing${sol.is_optimal ? ", and an exact check confirms it is the best plan." : "."}</span>`;
+    if (q) b.innerHTML = `<svg class="i"><use href="#i-atom"/></svg><span><b>Chosen with quantum computing.</b> ${q.encoding.num_qubits} qubits, one per site. Out of ${q.encoding.valid_solutions.toLocaleString()} possible plans, it measured ${ampText(q.amplification, "plan")}${sol.is_optimal ? ", and an exact check confirms it is the best plan." : "."}</span>`;
     $("#placeCard").hidden = false;
   }
   // ================================================================ quantum details drawer
-  function openDrawer() { $("#drawer").classList.add("open"); if (S.drawerRes) renderDrawer(S.drawerRes); }
+  function openDrawer() { $("#drawer").classList.add("open"); if (S.drawerRes) renderDrawer(S.drawerRes); else renderEmptyDrawer(); }
+  function renderEmptyDrawer() {
+    const h = S.health, dev = $("#device").selectedOptions[0]?.textContent.split(" · ")[0] || "–";
+    $("#d-overview").innerHTML = `<p class="explain"><b>No quantum run yet.</b> Add 2 or more stops under Directions and press <b>Get directions</b>, or run an emergency coverage plan. Or start a quick test right now:</p>
+      <button class="btn primary sm" id="qTest"><svg class="i"><use href="#i-atom"/></svg>Run a quantum test near me</button>
+      <div class="kpis">${kpi("Quantum engine", h ? "Online" : "Offline", h ? `qroute ${h.qroute} · Qiskit ${h.qiskit}` : "start backend/app.py", h ? "good" : "bad")}
+      ${kpi("Real IBM chips", h ? h.devices.chips.length : "–", "with calibration data")}${kpi("Runs on", esc(dev), "change in Quantum settings")}
+      ${kpi("Live IBM hardware", h?.devices.ibm ? "Connected" : "Not connected", "needs an IBM Quantum account")}</div>`;
+    $("#qTest").onclick = quantumTest;
+  }
+  async function quantumTest() {
+    if (!S.health) return toast("The quantum engine is offline.");
+    const c = S.me || { lat: map.getCenter().lat, lng: map.getCenter().lng };
+    const pts = [{ lat: c.lat, lng: c.lng, name: S.me ? "Your location" : "Map centre" }];
+    [[25, 1.3], [105, 1.9], [190, 1.5], [270, 2.1], [330, 2.6]].forEach(([deg, km], i) => {
+      const r = deg * Math.PI / 180;
+      pts.push({ lat: c.lat + (km / 111.32) * Math.cos(r), lng: c.lng + (km / (111.32 * Math.cos(c.lat * Math.PI / 180))) * Math.sin(r), name: `Test point ${i + 1}` });
+    });
+    const body = { stops: pts, round_trip: false, transport: S.tp, solver: "qaoa", device: $("#device").value, qaoa: qaoaParams() };
+    S.lastBody = body;
+    $("#qTest").disabled = true;
+    try { const res = await runJob("/api/route", body, "Quantum test: best order for 4 test points"); renderDrawer(res); }
+    catch (e) { toast(e.message, 6000); renderEmptyDrawer(); }
+  }
   $("#drawerClose").onclick = () => { $("#drawer").classList.remove("open"); railOn(S.tab); };
   $$(".dtabs button").forEach((b) => b.onclick = () => {
     $$(".dtabs button").forEach((x) => x.classList.toggle("on", x === b));
@@ -678,6 +709,7 @@
   const solName = (r, s) => r.kind === "route" ? s.map((i) => r.stops[i].name).join(" → ") : s.map((i) => r.sites[i].name).join(", ");
   async function renderDrawer(r) {
     S.drawerRes = r;
+    try { localStorage.setItem("mapiq_last", JSON.stringify(r)); } catch { /* too big or private mode */ }
     const q = r.quantum, sol = r.solution, ov = $("#d-overview");
     stepUI("all");
     if (!q) { ov.innerHTML = `<p class="explain">This run used the exact classical solver only, so there is no quantum circuit to show.</p>`; return; }
@@ -752,7 +784,12 @@
     } catch (e) { toast("Landscape: " + e.message); }
     finally { $("#scanBtn").disabled = false; $("#scanBtn").textContent = "Scan landscape"; }
   };
-  // ================================================================ navigation (simulated drive)
+  // ================================================================ navigation
+  // Two modes:
+  //  * Live GPS   - follows your real position (watchPosition), snaps it to the
+  //                 route, re-routes automatically when you leave it.
+  //  * Simulation - a car driven with simple physics: accelerates, brakes before
+  //                 turns, stops at every stop. Real time by default (1x).
   const D = { active: false };
   const CAR_SVG = `<svg viewBox="-20 -24 40 48" aria-hidden="true"><defs>
     <linearGradient id="cb" x1="0" x2="1"><stop offset="0" stop-color="#1446c8"/><stop offset=".5" stop-color="#2f7bff"/><stop offset="1" stop-color="#1446c8"/></linearGradient>
@@ -770,12 +807,15 @@
     return (Math.atan2(y, x) / r + 360) % 360;
   };
   const mdist = (a, b) => hav({ lat: a[1], lng: a[0] }, { lat: b[1], lng: b[0] }) * 1000;
+  const TURNS = new Set(["left", "right", "sharp left", "sharp right", "uturn"]);
+
   function buildDrive(route, stops) {
     const P = [], steps = [], stopsAt = []; let d = 0, t = 0;
     route.legs.forEach((leg, li) => {
       for (const s of leg.steps) {
         const c = s.geometry.coordinates;
-        const st = { type: s.maneuver.type, modifier: s.maneuver.modifier, name: s.name || s.ref || "", exit: s.maneuver.exit, d0: d, t0: t, kmh: s.duration > 0 ? s.distance / s.duration * 3.6 : 0, stopName: stops[li + 1].name };
+        const st = { type: s.maneuver.type, modifier: s.maneuver.modifier, name: s.name || s.ref || "", exit: s.maneuver.exit, d0: d, t0: t,
+          kmh: s.duration > 0 ? Math.min(110, s.distance / s.duration * 3.6) : 0, stopName: stops[li + 1].name };
         const segs = []; let L = 0;
         for (let i = 1; i < c.length; i++) { const x = mdist(c[i - 1], c[i]); segs.push(x); L += x; }
         if (!P.length) P.push({ c: c[0], d, t });
@@ -787,13 +827,16 @@
     });
     return { P, steps, stopsAt, total: { d, t }, stops };
   }
-  function posAt(P, t) {
+  function atDist(P, d) {   // position, index and route time at distance d along the route
     let lo = 0, hi = P.length - 1;
-    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[m].t <= t) lo = m; else hi = m; }
-    const a = P[lo], b = P[hi], f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
-    return { i: lo, c: [a.c[0] + (b.c[0] - a.c[0]) * f, a.c[1] + (b.c[1] - a.c[1]) * f], d: a.d + (b.d - a.d) * f };
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[m].d <= d) lo = m; else hi = m; }
+    const a = P[lo], b = P[hi], f = b.d > a.d ? Math.min(1, Math.max(0, (d - a.d) / (b.d - a.d))) : 0;
+    return { i: lo, c: [a.c[0] + (b.c[0] - a.c[0]) * f, a.c[1] + (b.c[1] - a.c[1]) * f], d, t: a.t + (b.t - a.t) * f };
   }
   const ahead = (P, i, d, m) => { for (let k = i + 1; k < P.length; k++) if (P[k].d >= d + m) return P[k].c; return P.at(-1).c; };
+  const stepAt = (d) => D.data.steps.find((s) => d < s.d1) || D.data.steps.at(-1);
+  const nextStep = (d) => D.data.steps.find((s) => s.d0 > d + 1) || D.data.steps.at(-1);
+
   D.paintRoute = (force) => {
     if (!D.data || !D.pos) return;
     const now = performance.now(); if (!force && now - (D.lastPaint || 0) < 120) return; D.lastPaint = now;
@@ -801,66 +844,152 @@
     setSrc("drive-done", [line([...P.slice(0, i + 1).map((p) => p.c), D.pos.c])]);
     setSrc("drive-ahead", [line([D.pos.c, ...P.slice(i + 1).map((p) => p.c)])]);
   };
-  function hud() {
-    const { data, simT, pos } = D, k = data.steps.findIndex((s) => simT < s.t1), cur = data.steps[Math.max(0, k)];
-    const next = data.steps[Math.min(data.steps.length - 1, Math.max(0, k) + 1)];
-    $("#dIcon").innerHTML = arrowSvg(next);
-    $("#dDist").textContent = dist(Math.max(0, next.d0 - pos.d));
-    $("#dRoad").textContent = instruction(next, next.stopName);
-    const stopped = D.paused || (D.arrivedUntil && performance.now() < D.arrivedUntil) || D.done;
-    const target = stopped ? 0 : (cur.d1 - cur.d0 < 40 ? (D.speedShown || cur.kmh) : cur.kmh);
-    D.speedShown = (D.speedShown ?? target) + (target - (D.speedShown ?? target)) * 0.25;
-    $("#dSpeed").textContent = Math.round(D.speedShown);
-    const remT = data.total.t - simT, remD = data.total.d - pos.d;
-    $("#dEta").textContent = new Date(Date.now() + remT * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    $("#dRemMin").textContent = Math.ceil(remT / 60); $("#dRemKm").textContent = (remD / 1000).toFixed(1);
-    $("#dFill").style.width = `${100 * pos.d / data.total.d}%`;
-    $$("#dTrack .tick").forEach((el, i) => el.classList.toggle("done", data.stopsAt[i].d <= pos.d + 1));
-    const ns = data.stopsAt.find((s) => s.d > pos.d + 1);
-    if (!D.arrivedUntil || performance.now() > D.arrivedUntil) {
-      const el = $("#dNext"); el.classList.remove("arrived");
-      el.innerHTML = ns ? `<small>Next stop · ${ns.idx} of ${data.stopsAt.length}</small>${esc(ns.name)}` : `<small>Destination</small>${esc(data.stopsAt.at(-1).name)}`;
+
+  // ---------------------------------------------------------------- simulation physics
+  function targetSpeed(d) {
+    const cur = stepAt(d), nx = nextStep(d), toNext = nx.d0 - d;
+    let v = (cur.kmh || 30) / 3.6;                                   // road speed from OSRM (m/s)
+    if (TURNS.has(nx.modifier) || nx.type === "roundabout" || nx.type === "rotary") {
+      const turnV = (nx.modifier === "uturn" ? 8 : nx.modifier?.startsWith("sharp") ? 14 : 20) / 3.6;
+      if (toNext < 90) v = Math.min(v, turnV + (toNext / 90) * (v - turnV));   // brake into the turn
     }
-    $("#dLabel").textContent = `${data.stops.map((s) => s.name).join(" → ")}`;
+    const stop = D.data.stopsAt.find((s) => s.d > d + 0.5);
+    if (stop && stop.d - d < 140) v = Math.min(v, Math.max(1.2, (stop.d - d) * 0.12)); // ease into the stop
+    return v;
   }
+  function simulate(now, dt) {
+    if (D.paused || D.done || (D.arrivedUntil && now < D.arrivedUntil)) { D.v = 0; return; }
+    const sdt = dt * D.rate;
+    const vt = targetSpeed(D.dist);
+    D.v += Math.max(-3.5 * sdt, Math.min(2.2 * sdt, vt - D.v));      // ~2.2 m/s² accel, 3.5 m/s² brake
+    const before = D.dist;
+    D.dist = Math.min(D.data.total.d, D.dist + Math.max(0, D.v) * sdt);
+    const hit = D.data.stopsAt.find((s) => before < s.d && D.dist >= s.d - 0.5);
+    if (hit) arrived(hit, now);
+  }
+  function arrived(hit, now) {
+    D.dist = hit.d; D.v = 0; D.arrivedUntil = now + 2500;
+    const el = $("#dNext"); el.classList.add("arrived");
+    el.innerHTML = `<small>Arrived · stop ${hit.idx} of ${D.data.stopsAt.length}</small>${esc(hit.name)}`;
+    if (hit.idx === D.data.stopsAt.length) { D.done = true; toast(`You have arrived · ${(D.data.total.d / 1000).toFixed(1)} km`); }
+  }
+
+  // ---------------------------------------------------------------- live GPS
+  function snap(lnglat) {   // nearest point on the route near our last position
+    const P = D.data.P, from = Math.max(0, (D.pos?.i ?? 0) - 30), to = Math.min(P.length - 1, (D.pos?.i ?? 0) + 600);
+    let best = { e: Infinity };
+    for (let k = from; k < to; k++) {
+      const a = P[k].c, b = P[k + 1].c, kx = Math.cos(a[1] * Math.PI / 180);
+      const ax = (b[0] - a[0]) * kx, ay = b[1] - a[1], px = (lnglat[0] - a[0]) * kx, py = lnglat[1] - a[1];
+      const f = Math.max(0, Math.min(1, (px * ax + py * ay) / (ax * ax + ay * ay || 1)));
+      const c = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], e = mdist(c, lnglat);
+      if (e < best.e) best = { e, d: P[k].d + (P[k + 1].d - P[k].d) * f };
+    }
+    return best;
+  }
+  function onGps(p) {
+    if (!D.active || !D.live) return;
+    const ll = [p.coords.longitude, p.coords.latitude];
+    showMe(p, false);
+    const s = snap(ll);
+    D.gpsSpeed = Number.isFinite(p.coords.speed) && p.coords.speed !== null ? p.coords.speed : null;
+    D.gpsAcc = p.coords.accuracy;
+    if (s.e > Math.max(60, (p.coords.accuracy || 0) * 1.5)) {
+      D.offRoute = (D.offRoute || 0) + 1;
+      if (D.offRoute >= 2 && !D.rerouting) reroute(ll);
+      return;
+    }
+    D.offRoute = 0;
+    const before = D.dist; D.dist = Math.max(D.dist, s.d);         // never jump backwards on noise
+    const hit = D.data.stopsAt.find((st) => before < st.d && D.dist >= st.d - 25);
+    if (hit) arrived(hit, performance.now());
+  }
+  async function reroute(ll) {
+    D.rerouting = true; toast("Off route · finding a new route…", 3000);
+    try {
+      const passed = D.data.stopsAt.filter((s) => s.d <= D.dist).length;
+      const remaining = D.data.stops.slice(passed + 1);
+      const start = { lat: ll[1], lng: ll[0], name: "Your location" };
+      const r = (await osrmRoute([start, ...remaining], false))[0];
+      D.data = buildDrive(r, [start, ...remaining]); D.dist = 0; D.pos = atDist(D.data.P, 0);
+      drawTicks(); D.paintRoute(true); toast("New route ready", 2500);
+    } catch (e) { toast("Re-routing failed: " + e.message, 4000); }
+    finally { D.rerouting = false; }
+  }
+
+  // ---------------------------------------------------------------- frame loop + HUD
   function frame(now) {
     if (!D.active) return;
     const dt = Math.min(0.1, (now - (D.last || now)) / 1000); D.last = now;
-    if (!D.paused && (!D.arrivedUntil || now > D.arrivedUntil)) {
-      const before = D.simT; D.simT = Math.min(D.data.total.t, D.simT + dt * D.rate);
-      const hit = D.data.stopsAt.find((s) => before < s.t && D.simT >= s.t);
-      if (hit) { D.simT = hit.t; D.arrivedUntil = now + 1600; const el = $("#dNext"); el.classList.add("arrived"); el.innerHTML = `<small>Arrived · stop ${hit.idx} of ${D.data.stopsAt.length}</small>${esc(hit.name)}`; }
-    }
-    D.pos = posAt(D.data.P, D.simT);
+    if (!D.live) simulate(now, dt);
+    D.shown = D.shown === undefined ? D.dist : D.shown + (D.dist - D.shown) * Math.min(1, dt * (D.live ? 3 : 30));
+    D.pos = atDist(D.data.P, D.shown);
     const target = bearing(D.pos.c, ahead(D.data.P, D.pos.i, D.pos.d, 35));
     const diff = ((target - D.heading + 540) % 360) - 180;
     D.heading = (D.heading + diff * Math.min(1, dt * 4) + 360) % 360;
     D.car.setLngLat(D.pos.c).setRotation(D.heading);
     if (D.follow) map.jumpTo({ center: D.pos.c, bearing: D.heading, pitch: 64, zoom: 17.2, padding: { top: Math.round(innerHeight * 0.42), bottom: 0, left: 0, right: 0 } });
     D.paintRoute(false);
-    if (now - (D.lastHud || 0) > 120) { D.lastHud = now; hud(); }
-    if (D.simT >= D.data.total.t && !D.done) { D.done = true; toast(`You have arrived · ${(D.data.total.d / 1000).toFixed(1)} km`); }
+    if (now - (D.lastHud || 0) > 150) { D.lastHud = now; hud(now); }
     D.raf = requestAnimationFrame(frame);
   }
-  function enterDrive() {
+  function hud(now) {
+    const { data, pos } = D, nx = nextStep(pos.d);
+    $("#dIcon").innerHTML = arrowSvg(nx);
+    $("#dDist").textContent = dist(Math.max(0, nx.d0 - pos.d));
+    $("#dRoad").textContent = instruction(nx, nx.stopName);
+    const kmh = D.live ? (D.gpsSpeed !== null && D.gpsSpeed !== undefined ? D.gpsSpeed * 3.6 : 0) : D.v * 3.6;
+    $("#dSpeed").textContent = Math.round(Math.max(0, kmh));
+    const remT = Math.max(0, data.total.t - pos.t), remD = Math.max(0, data.total.d - pos.d);
+    $("#dEta").textContent = new Date(Date.now() + remT * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    $("#dRemMin").textContent = Math.ceil(remT / 60); $("#dRemKm").textContent = (remD / 1000).toFixed(1);
+    $("#dFill").style.width = `${100 * pos.d / data.total.d}%`;
+    $$("#dTrack .tick").forEach((el, i) => el.classList.toggle("done", data.stopsAt[i]?.d <= pos.d + 1));
+    if (!D.arrivedUntil || now > D.arrivedUntil) {
+      const ns = data.stopsAt.find((s) => s.d > pos.d + 1), el = $("#dNext");
+      if (!D.done) { el.classList.remove("arrived"); el.innerHTML = ns ? `<small>Next stop · ${ns.idx} of ${data.stopsAt.length}</small>${esc(ns.name)}` : ""; }
+    }
+    $("#dLabel").textContent = D.live
+      ? `Live GPS · accuracy ${D.gpsAcc ? Math.round(D.gpsAcc) + " m" : "waiting for GPS…"} · ${data.stops.map((s) => s.name).join(" → ")}`
+      : `Simulated drive at ${D.rate}× · road speeds from OpenStreetMap · ${data.stops.map((s) => s.name).join(" → ")}`;
+  }
+  function drawTicks() {
+    $$("#dTrack .tick").forEach((t) => t.remove());
+    D.data.stopsAt.forEach((s) => $("#dTrack").insertAdjacentHTML("beforeend", `<span class="tick" style="left:${100 * s.d / D.data.total.d}%" title="${esc(s.name)}"></span>`));
+  }
+  function setLive(on) {
+    D.live = on && !!navigator.geolocation;
+    $("#dMode").textContent = D.live ? "Live GPS" : "Simulate";
+    $("#dMode").classList.toggle("live", D.live);
+    $("#dRate").style.display = D.live ? "none" : "";
+    if (D.live && !D.watch) D.watch = navigator.geolocation.watchPosition(onGps, () => { toast("GPS unavailable, switching to simulation."); setLive(false); }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });
+    if (!D.live && D.watch) { navigator.geolocation.clearWatch(D.watch); D.watch = null; }
+  }
+  async function enterDrive() {
     const r = S.routes[S.sel]; if (!r) return;
+    $("#navLoad").hidden = false;
+    const t0 = performance.now();
     D.data = buildDrive(r, S.ordered);
-    Object.assign(D, { active: true, simT: 0, rate: 30, paused: false, follow: true, done: false, last: 0, arrivedUntil: 0, speedShown: undefined,
+    add3D();
+    await sleep(Math.max(0, 1000 - (performance.now() - t0)));   // short start animation
+    $("#navLoad").hidden = true;
+    const nearStart = S.me && hav(S.me, { lat: D.data.P[0].c[1], lng: D.data.P[0].c[0] }) < 0.3;
+    Object.assign(D, { active: true, dist: 0, shown: undefined, v: 0, rate: 1, paused: false, follow: true, done: false, last: 0, arrivedUntil: 0, offRoute: 0,
       heading: bearing(D.data.P[0].c, D.data.P[Math.min(5, D.data.P.length - 1)].c) });
     const el = document.createElement("div"); el.className = "car"; el.innerHTML = CAR_SVG;
     D.car = new maplibregl.Marker({ element: el, rotationAlignment: "map", pitchAlignment: "map" }).setLngLat(D.data.P[0].c).addTo(map);
-    $$("#dTrack .tick").forEach((t) => t.remove());
-    D.data.stopsAt.forEach((s) => $("#dTrack").insertAdjacentHTML("beforeend", `<span class="tick" style="left:${100 * s.d / D.data.total.d}%" title="${esc(s.name)}"></span>`));
-    $$("#dRate button").forEach((b) => b.classList.toggle("on", +b.dataset.rate === 30));
+    drawTicks();
+    $$("#dRate button").forEach((b) => b.classList.toggle("on", +b.dataset.rate === 1));
     $("#dPlay").innerHTML = `<svg class="i"><use href="#i-pause"/></svg>`;
     document.body.classList.add("navigating"); $("#nav").hidden = false; $("#drawer").classList.remove("open");
-    setSrc("route", []); setSrc("alts", []); setSrc("ghosts", []); add3D();
-    D.pos = posAt(D.data.P, 0); D.paintRoute(true);
+    setSrc("route", []); setSrc("alts", []); setSrc("ghosts", []);
+    setLive(nearStart);
+    D.pos = atDist(D.data.P, 0); D.paintRoute(true);
     D.raf = requestAnimationFrame(frame);
   }
   function exitDrive() {
     if (!D.active) return;
-    D.active = false; cancelAnimationFrame(D.raf); D.car?.remove();
+    D.active = false; cancelAnimationFrame(D.raf); D.car?.remove(); setLive(false);
     setSrc("drive-done", []); setSrc("drive-ahead", []);
     if (!S.three && map.getLayer("b3d")) map.removeLayer("b3d");
     document.body.classList.remove("navigating"); $("#nav").hidden = true;
@@ -871,6 +1000,7 @@
   $("#dExit").onclick = exitDrive;
   $("#dPlay").onclick = () => { D.paused = !D.paused; $("#dPlay").innerHTML = `<svg class="i"><use href="#i-${D.paused ? "play" : "pause"}"/></svg>`; };
   $$("#dRate button").forEach((b) => b.onclick = () => { D.rate = +b.dataset.rate; $$("#dRate button").forEach((x) => x.classList.toggle("on", x === b)); });
+  $("#dMode").onclick = () => setLive(!D.live);
   $("#dCam").onclick = () => {
     D.follow = !D.follow;
     if (!D.follow) { const bb = new maplibregl.LngLatBounds(); D.data.P.forEach((p) => bb.extend(p.c)); map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); map.fitBounds(bb, { padding: { top: 120, bottom: 160, left: 60, right: 60 }, pitch: 40, bearing: 0, duration: 900 }); }
@@ -880,6 +1010,7 @@
     if (e.key === "Escape") exitDrive();
     if (e.key === " " && !e.target.closest("input")) { e.preventDefault(); $("#dPlay").click(); }
   });
+
   // ================================================================ processor view
   S.replays = {};
   const R = { layer: 0, playing: false, raf: 0 };
@@ -1025,6 +1156,7 @@
   $$("[data-close]").forEach((b) => b.onclick = () => { closeViews(); railOn(S.tab); });
 
   // ================================================================ boot
+  try { const last = JSON.parse(localStorage.getItem("mapiq_last") || "null"); if (last?.quantum) { S.drawerRes = last; S.lastBody = null; } } catch { /* ignore */ }
   window.__mapiq = { map, S, D };
   renderWps();
   health(); setInterval(() => { if (!$("#prog").hidden) return; health(); }, 30000);

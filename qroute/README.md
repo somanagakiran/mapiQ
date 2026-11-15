@@ -44,13 +44,13 @@ Measured with `qroute` 0.1.0 (Aer `SamplerV2`, 2,048 shots). *Amplification* is 
 
 | Problem | Qubits | Valid shots | Optimal shots | Random | Amplification | 2-qubit gates |
 |---|---|---|---|---|---|---|
-| Route, 6 stops, compact | 5 | 100% | 25.3% | 4.2% | **6.1×** | 90 |
+| Route, 6 stops, compact | 5 | 100% | 26.0% | 4.2% | **6.2×** | 90 |
 | Route, 7 stops, compact | 7 | 100% | 5.9% | 0.8% | **7.1×** | 378 |
 | Route, 6 stops, onehot | 16 | not all | 1.9% | 4.2% | **0.4×** | 624 |
-| Placement, 3 of 10 sites | 10 | 100% | 15.8% | 4.5% | **14.2×** | 216 |
-| Placement, 4 of 14 sites | 14 | 100% | 2.7% | 0.1% | **21.4×** | 416 |
-| Route, 6 stops, IBM Torino noise model | 5 | 100% | 11.7% | 4.2% | **2.8×** | 157 |
-| Placement, 2 of 6 sites, IBM Torino noise model | 6 | 100% | 14.2% | 6.7% | **2.1×** | 120 |
+| Placement, 3 of 10 sites | 10 | 100% | 21.3% | 4.5% | **14.7×** | 216 |
+| Placement, 4 of 14 sites | 14 | 100% | 2.6% | 0.1% | **21.0×** | 416 |
+| Route, 6 stops, real IBM Torino chip noise | 5 | 100% | 11.7% | 4.2% | **2.8×** | 157 |
+| Placement, 2 of 6 sites, real IBM Torino chip noise | 6 | 100% | 14.2% | 6.7% | **2.1×** | 120 |
 
 **Honest limits.** Classical solvers are faster at all these sizes. The compact encoding's cost operator has up to 2ⁿ Pauli terms, so it demonstrates qubit efficiency rather than a scalable advantage, and truncating it removes the advantage. Penalty-based one-hot QAOA does no better than random at 16 qubits, as the literature also reports. The placement encoding is the most hardware-friendly of the three: n qubits, Z/ZZ terms only, and every shot is feasible.
 

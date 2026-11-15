@@ -217,6 +217,24 @@ class QAOASolver:
             r = minimize(f, u0, method="COBYLA", options={"maxiter": self.maxiter, "rhobeg": 0.5})
             runs.append({"value": float(r.fun), "evaluations": int(r.nfev)})
         u = best["x"]
+
+        # Refinement: CVaR is satisfied as soon as the best answers hold an
+        # alpha share of the probability, so it can stop early (e.g. at 25%).
+        # Continue on the full expectation from there, and accept the result
+        # only if the CVaR tail is no worse.
+        if self.objective == "cvar":
+            cvar_best = best["value"]
+
+            def g(v):
+                probs = sim.probabilities(v[:p] / scale, v[p:])
+                e = sim.expectation(probs)
+                history.append(sim.cvar(probs, self.cvar_alpha))
+                return e
+            r2 = minimize(g, u, method="COBYLA", options={"maxiter": max(30, self.maxiter // 2), "rhobeg": 0.2})
+            probs2 = sim.probabilities(r2.x[:p] / scale, r2.x[p:])
+            if sim.cvar(probs2, self.cvar_alpha) <= cvar_best + 1e-9:
+                u = r2.x
+            runs.append({"value": float(sim.cvar(probs2, self.cvar_alpha)), "evaluations": int(r2.nfev), "stage": "refine"})
         return {"gammas": (u[:p] / scale).tolist(), "betas": u[p:].tolist(),
                 "value": float(best["value"]), "history": history, "runs": runs, "simulator": sim}
 

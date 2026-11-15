@@ -31,7 +31,7 @@ import service  # noqa: E402
 from jobs import JobManager, sanitize  # noqa: E402
 
 FRONTEND = HERE.parent / "frontend"
-VERSION = "5.0.0"
+VERSION = "5.2.0"
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("mapiq")
 
