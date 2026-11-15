@@ -100,6 +100,18 @@ For 10–30 stops, one circuit is impossible. **Q-LNS** (Quantum Large Neighbour
 
 ---
 
+## Day 8: The app (what each screen proves)
+
+- **Route / Coverage:** real places, real road distances (OSRM) and real facilities (OpenStreetMap). Nothing is invented. When data is missing (most Indian villages have no population tag in OSM), the app says so and weights places equally.
+- **Console pipeline:** the five stages are real backend stages, reported live while the job runs.
+- **Processor view:** IBM's real calibration data (T1, T2, readout error, two-qubit error) read from the Qiskit `Target`. The outlined qubits are the **physical qubits** the transpiler chose for your circuit. Ask yourself why the compiler picked those (answer: low error, good connectivity).
+- **Ledger:** every run is saved. Real-hardware runs keep the IBM job id in `docs/hardware-runs.jsonl`, and **that file is your proof**. Commit it.
+
+> **Q: How do you know the app's numbers are real?** Every number comes from a run: the ledger records it, the benchmarks reproduce it with fixed seeds, and the tests compare our simulator to Qiskit's own.
+> **Q: What is the hardest bug you fixed?** γ and β were swapped when binding parameters, because Qiskit sorts parameters by name and "β" comes before "γ". Our execution check (z-test) caught it. (This is a great interview story; learn it well.)
+
+---
+
 ## Words to know
 Qubit · superposition · shot · Hamiltonian (energy operator) · diagonal · QUBO · Ising · penalty · mixer · Hamming weight · Dicke state · QAOA · CVaR · COBYLA · transpile · ISA circuit · coupling map · SWAP · two-qubit gate · noise · dynamical decoupling · twirling · SamplerV2 · Qiskit Runtime · job ID · Held-Karp · 2-opt · greedy · Maximal Covering Location Problem.
 

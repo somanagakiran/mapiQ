@@ -1,61 +1,29 @@
-/* Quantum Maps Pro — frontend
- * Talks to backend/app.py:  POST /api/solve -> poll /api/jobs/<id>
+/* Quantum Maps Pro v4 — frontend
+ * API: POST /api/route | /api/place -> poll /api/jobs/<id>; /api/chips/<name>; /api/ledger
  */
 (() => {
   "use strict";
 
-  // ------------------------------------------------------------------ config
-  const params = new URLSearchParams(location.search);
+  // ================================================================ helpers
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmt = (x, d = 2) => (x === null || x === undefined || !Number.isFinite(+x)) ? "–" : (+x).toFixed(d);
+  const pct = (x, d = 1) => (x === null || x === undefined) ? "–" : (100 * x).toFixed(d) + "%";
+  const cssv = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const store = {
-    get(k, d = null) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } },
+    get(k, d = null) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } },
   };
-  const defaultApi = location.protocol.startsWith("http") && !location.hostname.endsWith("github.io")
-    ? location.origin : "http://localhost:5000";
-  let API = (params.get("api") || store.get("qmp_api") || defaultApi).replace(/\/$/, "");
-
-  const OSRM_PROFILE = { driving: "routed-car", cycling: "routed-bike", walking: "routed-foot" };
-  const MAX_STOPS = 30;
-
-  const PRESETS = {
-    hyd: { name: "Hyderabad landmarks (6 stops · 5 qubits)", stops: [
-      ["Charminar", 17.3616, 78.4747], ["Salar Jung Museum", 17.3713, 78.4804], ["Golconda Fort", 17.3833, 78.4011],
-      ["Birla Mandir", 17.4062, 78.4691], ["Hussain Sagar", 17.4239, 78.4738], ["HITEC City", 17.4435, 78.3772]] },
-    blr: { name: "Bengaluru deliveries (8 stops · 10 qubits)", stops: [
-      ["Warehouse · MG Road", 12.9756, 77.6066], ["Indiranagar", 12.9719, 77.6412], ["Koramangala", 12.9352, 77.6245],
-      ["Jayanagar", 12.9250, 77.5938], ["Malleshwaram", 13.0031, 77.5643], ["Hebbal", 13.0358, 77.5970],
-      ["Whitefield", 12.9698, 77.7500], ["Electronic City", 12.8452, 77.6602]] },
-    nyc: { name: "New York sightseeing (6 stops)", stops: [
-      ["Times Square", 40.7580, -73.9855], ["Central Park", 40.7812, -73.9665], ["Empire State Building", 40.7484, -73.9857],
-      ["Grand Central", 40.7527, -73.9772], ["Brooklyn Bridge", 40.7061, -73.9969], ["Battery Park", 40.7033, -74.0170]] },
-    big: { name: "Hyderabad 14-stop fleet run (hybrid)", stops: [
-      ["Depot · Abids", 17.3894, 78.4767], ["Ameerpet", 17.4375, 78.4482], ["Banjara Hills", 17.4156, 78.4347],
-      ["Jubilee Hills", 17.4326, 78.4071], ["Madhapur", 17.4483, 78.3915], ["Gachibowli", 17.4401, 78.3489],
-      ["Kondapur", 17.4616, 78.3639], ["Kukatpally", 17.4948, 78.3996], ["Begumpet", 17.4448, 78.4664],
-      ["Secunderabad", 17.4399, 78.4983], ["Tarnaka", 17.4278, 78.5394], ["Uppal", 17.4058, 78.5591],
-      ["Dilsukhnagar", 17.3688, 78.5247], ["Mehdipatnam", 17.3959, 78.4312]] },
-  };
-
-  // ------------------------------------------------------------------ helpers
-  const $ = (s) => document.querySelector(s);
-  const $$ = (s) => [...document.querySelectorAll(s)];
-  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const fmt = (x, d = 2) => (x === null || x === undefined || Number.isNaN(x)) ? "–" : Number(x).toFixed(d);
-  const pct = (x, d = 1) => (x === null || x === undefined) ? "–" : (x * 100).toFixed(d) + "%";
-  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  let toastTimer;
-  function toast(msg, ms = 3200) {
-    const t = $("#toast"); t.textContent = msg; t.classList.add("show");
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), ms);
-  }
-  function haversine(a, b) {
-    const R = 6371.0088, r = Math.PI / 180;
-    const dp = (b.lat - a.lat) * r, dl = (b.lng - a.lng) * r;
+  let toastT;
+  const toast = (m, ms = 3500) => { const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), ms); };
+  const hav = (a, b) => {
+    const R = 6371.0088, r = Math.PI / 180, dp = (b.lat - a.lat) * r, dl = (b.lng - a.lng) * r;
     const h = Math.sin(dp / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dl / 2) ** 2;
     return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
-  }
-  async function fetchJSON(url, opts = {}, timeout = 15000) {
+  };
+  async function getJSON(url, opts = {}, timeout = 20000) {
     const ctl = new AbortController(); const id = setTimeout(() => ctl.abort(), timeout);
     try {
       const r = await fetch(url, { ...opts, signal: ctl.signal });
@@ -64,637 +32,721 @@
       return j;
     } finally { clearTimeout(id); }
   }
+  const post = (path, body, timeout) => getJSON(API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, timeout);
+  const download = (name, text, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1500); };
 
-  // ------------------------------------------------------------------ state
-  const state = {
-    stops: [], markers: [], routeLine: null, health: null, result: null,
-    charts: {}, polling: false, navTimer: null, vehicle: null, routeCoords: [],
-    watchId: null, meMarker: null,
+  const params = new URLSearchParams(location.search);
+  const defApi = location.protocol.startsWith("http") && !location.hostname.endsWith("github.io") ? location.origin : "http://localhost:5000";
+  let API = (params.get("api") || store.get("qmp_api") || defApi).replace(/\/$/, "");
+  const OSRM = { driving: "routed-car", cycling: "routed-bike", walking: "routed-foot" };
+  const MAX_STOPS = 30, MAX_SITES = 12, MAX_DEMAND = 80;
+
+  // ================================================================ state
+  const S = {
+    mode: "route", view: "map", health: null, busy: false, result: null,
+    stops: [], stopMarkers: [],
+    sites: [], demand: [], siteMarkers: [], placeSource: "",
+    routeCoords: [], anim: null, charts: {}, physical: {}, chip: null, chipMetric: "readout_error",
   };
 
-  // ------------------------------------------------------------------ theme
-  function applyTheme(t) {
-    if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
-    setTiles(); redrawCharts();
-  }
-  const isDark = () => {
-    const t = document.documentElement.dataset.theme;
-    return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  // ================================================================ presets
+  const ROUTES = {
+    hyd: { name: "Hyderabad landmarks · 6 stops", stops: [["Charminar", 17.3616, 78.4747], ["Salar Jung Museum", 17.3713, 78.4804], ["Golconda Fort", 17.3833, 78.4011], ["Birla Mandir", 17.4062, 78.4691], ["Hussain Sagar", 17.4239, 78.4738], ["HITEC City", 17.4435, 78.3772]] },
+    vja: { name: "Vijayawada → Amaravati · 7 stops", stops: [["Vijayawada Railway Station", 16.5176, 80.6178], ["Kanaka Durga Temple", 16.5157, 80.6062], ["Prakasam Barrage", 16.5063, 80.6046], ["Undavalli Caves", 16.4964, 80.5807], ["Mangalagiri", 16.4307, 80.5525], ["Amaravati Stupa", 16.5752, 80.3581], ["Tadepalli", 16.4800, 80.6000]] },
+    blr: { name: "Bengaluru deliveries · 8 stops", stops: [["Depot · MG Road", 12.9756, 77.6066], ["Indiranagar", 12.9719, 77.6412], ["Koramangala", 12.9352, 77.6245], ["Jayanagar", 12.925, 77.5938], ["Malleshwaram", 13.0031, 77.5643], ["Hebbal", 13.0358, 77.597], ["Whitefield", 12.9698, 77.75], ["Electronic City", 12.8452, 77.6602]] },
+    big: { name: "Hyderabad fleet run · 14 stops (hybrid)", stops: [["Depot · Abids", 17.3894, 78.4767], ["Ameerpet", 17.4375, 78.4482], ["Banjara Hills", 17.4156, 78.4347], ["Jubilee Hills", 17.4326, 78.4071], ["Madhapur", 17.4483, 78.3915], ["Gachibowli", 17.4401, 78.3489], ["Kondapur", 17.4616, 78.3639], ["Kukatpally", 17.4948, 78.3996], ["Begumpet", 17.4448, 78.4664], ["Secunderabad", 17.4399, 78.4983], ["Tarnaka", 17.4278, 78.5394], ["Uppal", 17.4058, 78.5591], ["Dilsukhnagar", 17.3688, 78.5247], ["Mehdipatnam", 17.3959, 78.4312]] },
+    nyc: { name: "New York · 6 stops", stops: [["Times Square", 40.758, -73.9855], ["Central Park", 40.7812, -73.9665], ["Empire State Building", 40.7484, -73.9857], ["Grand Central", 40.7527, -73.9772], ["Brooklyn Bridge", 40.7061, -73.9969], ["Battery Park", 40.7033, -74.017]] },
   };
-  $("#themeBtn").onclick = () => { const t = isDark() ? "light" : "dark"; store.set("qmp_theme", t); applyTheme(t); };
+  const CITIES = {  // snap: a saved OpenStreetMap snapshot exists in data/ (instant, works when Overpass is busy)
+    vja: { name: "Vijayawada · Amaravati · Guntur (saved)", c: [80.55, 16.46], z: 10.6, snap: true },
+    hyd: { name: "Hyderabad (saved)", c: [78.47, 17.41], z: 11.4, snap: true },
+    blr: { name: "Bengaluru", c: [77.60, 12.97], z: 11.6 },
+    che: { name: "Chennai", c: [80.24, 13.06], z: 11.6 },
+    del: { name: "New Delhi", c: [77.21, 28.61], z: 11.6 },
+    lon: { name: "London", c: [-0.12, 51.51], z: 11.6 },
+  };
 
-  // ------------------------------------------------------------------ map
-  const map = L.map("map", { zoomControl: true }).setView([17.405, 78.47], 12);
-  let tiles;
-  function setTiles() {
-    // Standard OpenStreetMap tiles: no API key needed. Dark mode inverts them via CSS.
-    if (!tiles) {
-      tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      }).addTo(map);
+  // ================================================================ theme + map
+  const dark = () => { const t = document.documentElement.dataset.theme; return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
+  const styleUrl = () => `https://tiles.openfreemap.org/styles/${dark() ? "dark" : "positron"}`;
+  const savedTheme = store.get("qmp_theme"); if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+
+  const map = new maplibregl.Map({
+    container: "map", style: styleUrl(), center: [78.47, 17.405], zoom: 11.5, pitch: 45, bearing: -12,
+    attributionControl: { compact: true }, maxPitch: 70,
+  });
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
+
+  function addLayers() {
+    const before = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
+    if (map.getSource("openmaptiles") && !map.getLayer("qmp-3d")) {
+      map.addLayer({ id: "qmp-3d", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 13.5,
+        paint: { "fill-extrusion-color": dark() ? "#1a2233" : "#d5dbe6", "fill-extrusion-opacity": 0.75,
+          "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8], "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0] } }, before);
     }
-    document.getElementById("map").classList.toggle("map-dark", isDark());
+    const empty = { type: "FeatureCollection", features: [] };
+    for (const id of ["route", "links", "demand", "vehicle"]) if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: empty });
+    const accent = cssv("--route");
+    map.addLayer({ id: "links", type: "line", source: "links", paint: { "line-color": cssv("--muted"), "line-width": 1, "line-opacity": 0.45, "line-dasharray": [2, 2] } });
+    map.addLayer({ id: "route-glow", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": accent, "line-width": 12, "line-opacity": 0.18, "line-blur": 6 } });
+    map.addLayer({ id: "route-line", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": accent, "line-width": 4 } });
+    map.addLayer({ id: "demand", type: "circle", source: "demand", paint: {
+      "circle-radius": ["interpolate", ["linear"], ["get", "w"], 0, 3, 1, 13],
+      "circle-color": ["match", ["get", "state"], "covered", cssv("--good"), "uncovered", cssv("--bad"), cssv("--faint")],
+      "circle-opacity": 0.55, "circle-stroke-width": 1, "circle-stroke-color": cssv("--panel-solid") } });
+    map.addLayer({ id: "vehicle", type: "circle", source: "vehicle", paint: { "circle-radius": 7, "circle-color": "#fff", "circle-stroke-width": 4, "circle-stroke-color": accent } });
+    redrawMapData();
   }
-  applyTheme(store.get("qmp_theme"));
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (!document.documentElement.dataset.theme) applyTheme(null); });
+  map.on("style.load", addLayers);
+  map.on("click", (e) => {
+    if (S.view !== "map") return;
+    if (S.mode === "route") addStop({ lat: e.lngLat.lat, lng: e.lngLat.lng }, true);
+    else addSite({ lat: e.lngLat.lat, lng: e.lngLat.lng, name: "Custom site" });
+  });
+  const demandPopup = new maplibregl.Popup({ closeButton: false, offset: 8 });
+  map.on("mousemove", "demand", (e) => {
+    const p = e.features[0].properties;
+    demandPopup.setLngLat(e.lngLat).setHTML(`<b>${esc(p.name)}</b><br>weight ${esc(p.weight)}${p.minutes ? `<br>${esc(p.minutes)} min to nearest station` : ""}`).addTo(map);
+  });
+  map.on("mouseleave", "demand", () => demandPopup.remove());
 
-  function pinIcon(label, color) {
-    return L.divIcon({ className: "", iconSize: [28, 28], iconAnchor: [14, 28],
-      html: `<div class="marker-pin" style="background:${color}"><span>${esc(label)}</span></div>` });
+  function setTheme(t) {
+    document.documentElement.dataset.theme = t; store.set("qmp_theme", t);
+    map.setStyle(styleUrl());
+    Object.values(S.charts).forEach((c) => c.destroy()); S.charts = {};
+    if (S.result) renderConsole(S.result);
+    if (S.view === "chip" && S.chip) drawChip();
   }
-  map.on("click", (e) => addStop({ lat: e.latlng.lat, lng: e.latlng.lng, name: null }, true));
+  $("#themeBtn").onclick = () => setTheme(dark() ? "light" : "dark");
+  $("#tiltBtn").onclick = () => map.easeTo({ pitch: map.getPitch() > 10 ? 0 : 50, bearing: map.getPitch() > 10 ? 0 : -12, duration: 700 });
 
-  // ------------------------------------------------------------------ stops
-  function roleColor(i, n) {
-    const rt = $("#roundTrip").checked;
-    if (i === 0) return css("--good");
-    if (!rt && i === n - 1) return css("--bad");
-    return css("--accent-2");
+  function setSource(id, features) { const s = map.getSource(id); if (s) s.setData({ type: "FeatureCollection", features }); }
+  const line = (coords, props = {}) => ({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: coords } });
+  const point = (c, props = {}) => ({ type: "Feature", properties: props, geometry: { type: "Point", coordinates: c } });
+
+  function redrawMapData() {
+    if (!map.getSource("route")) return;
+    const r = S.result;
+    if (S.mode === "route" && r?.kind === "route" && S.routeCoords.length) setSource("route", [line(S.routeCoords)]);
+    else setSource("route", []);
+    // dashed = straight lines (road geometry unavailable), solid = real roads
+    map.setPaintProperty("route-line", "line-dasharray", S.routeStraight ? [1.5, 1.5] : [1, 0]);
+    if (S.mode === "place") {
+      const maxW = Math.max(1, ...S.demand.map((d) => d.weight));
+      const asg = r?.kind === "place" ? r.solution.assignment : null;
+      setSource("demand", S.demand.map((d, i) => point([d.lng, d.lat], {
+        name: d.name, weight: d.weight, w: Math.sqrt(d.weight / maxW),
+        state: asg ? (asg[i].covered ? "covered" : "uncovered") : "pending", minutes: asg ? asg[i].minutes.toFixed(1) : "" })));
+      setSource("links", asg ? asg.map((a, i) => line([[S.demand[i].lng, S.demand[i].lat], [S.sites[a.site].lng, S.sites[a.site].lat]])) : []);
+    } else { setSource("demand", []); setSource("links", []); }
   }
-  async function reverseName(s) {
+
+  // ================================================================ modes + views
+  function setMode(m) {
+    S.mode = m;
+    $$(".seg [data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
+    $$("[data-for]").forEach((el) => { el.hidden = el.dataset.for !== m; });
+    S.stopMarkers.forEach((mk) => mk.getElement().style.display = m === "route" ? "" : "none");
+    S.siteMarkers.forEach((mk) => mk.getElement().style.display = m === "place" ? "" : "none");
+    stopAnim(); S.result = null; resetConsole(); redrawMapData(); updateRunState();
+  }
+  $$(".seg [data-mode]").forEach((b) => b.onclick = () => setMode(b.dataset.mode));
+
+  function setView(v) {
+    S.view = v;
+    $$(".views button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
+    $$(".view").forEach((el) => { el.hidden = el.id !== `view-${v}`; });
+    if (v === "chip") openChip();
+    if (v === "ledger") loadLedger();
+  }
+  $$(".views button").forEach((b) => b.onclick = () => setView(b.dataset.view));
+
+  // ================================================================ route stops
+  function mk(cls, label) { const el = document.createElement("div"); el.className = `mk ${cls}`; el.textContent = label; return el; }
+  function stopLabel(i) { const n = S.stops.length, rt = $("#roundTrip").checked; return i === 0 ? ["s", "S"] : (!rt && i === n - 1 ? ["e", "E"] : ["", String(i)]); }
+  async function reverse(s) {
     try {
-      const j = await fetchJSON(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&lat=${s.lat}&lon=${s.lng}`, {}, 8000);
-      const a = j.address || {};
-      s.name = j.name || a.road || a.neighbourhood || a.suburb || (j.display_name || "").split(",")[0] || s.name;
-    } catch { /* keep coordinate name */ }
+      const j = await getJSON(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&lat=${s.lat}&lon=${s.lng}`, {}, 8000);
+      s.name = j.name || j.address?.road || j.address?.suburb || (j.display_name || "").split(",")[0] || s.name;
+    } catch { /* keep coordinates */ }
     renderStops();
   }
-  function addStop(s, reverse = false) {
-    if (state.stops.length >= MAX_STOPS) { toast(`Maximum ${MAX_STOPS} stops`); return; }
+  function addStop(s, rev = false) {
+    if (S.stops.length >= MAX_STOPS) return toast(`Up to ${MAX_STOPS} stops`);
     s.name = s.name || `${s.lat.toFixed(4)}, ${s.lng.toFixed(4)}`;
-    state.stops.push(s);
-    clearRoute();
-    renderStops();
-    if (reverse) reverseName(s);
-  }
-  function removeStop(i) { state.stops.splice(i, 1); clearRoute(); renderStops(); }
-  function moveStop(i, d) {
-    const j = i + d; if (j < 0 || j >= state.stops.length) return;
-    [state.stops[i], state.stops[j]] = [state.stops[j], state.stops[i]]; clearRoute(); renderStops();
+    S.stops.push(s); invalidate(); renderStops(); if (rev) reverse(s);
   }
   function renderStops() {
-    const n = state.stops.length, rt = $("#roundTrip").checked;
-    state.markers.forEach((m) => map.removeLayer(m));
-    state.markers = state.stops.map((s, i) => {
-      const m = L.marker([s.lat, s.lng], { draggable: true, icon: pinIcon(i === 0 ? "S" : (!rt && i === n - 1 ? "E" : i), roleColor(i, n)) })
-        .addTo(map).bindTooltip(esc(s.name));
-      m.on("dragend", (e) => { const p = e.target.getLatLng(); s.lat = p.lat; s.lng = p.lng; clearRoute(); reverseName(s); });
+    S.stopMarkers.forEach((m) => m.remove());
+    const rt = $("#roundTrip").checked, n = S.stops.length;
+    const order = S.result?.kind === "route" ? S.result.solution.route : null;
+    S.stopMarkers = S.stops.map((s, i) => {
+      let [cls, label] = stopLabel(i);
+      if (order) { const pos = order.indexOf(i); if (i !== 0 && !(cls === "e")) label = String(pos); }
+      const m = new maplibregl.Marker({ element: mk(cls, label), draggable: !S.busy }).setLngLat([s.lng, s.lat]).addTo(map);
+      m.getElement().title = s.name;
+      m.on("dragend", () => { const p = m.getLngLat(); s.lat = p.lat; s.lng = p.lng; invalidate(); reverse(s); });
+      if (S.mode !== "route") m.getElement().style.display = "none";
       return m;
     });
-    $("#stopList").innerHTML = state.stops.map((s, i) => {
-      const role = i === 0 ? "start" : (!rt && i === n - 1 ? "end" : "");
-      return `<li class="${role}"><span class="num">${i === 0 ? "S" : (role === "end" ? "E" : i)}</span>
-        <span class="nm" title="${esc(s.name)}">${esc(s.name)}</span>${role ? `<span class="role">${role}</span>` : ""}
-        <button data-up="${i}" title="Move up" aria-label="Move up">↑</button><button data-down="${i}" title="Move down" aria-label="Move down">↓</button>
-        <button data-del="${i}" title="Remove" aria-label="Remove">✕</button></li>`;
+    $("#stopList").innerHTML = S.stops.map((s, i) => {
+      const [cls, label] = stopLabel(i);
+      return `<li><span class="tag ${cls}">${label}</span><span class="nm" title="${esc(s.name)}">${esc(s.name)}</span>
+        <button data-up="${i}" title="Move up"><svg class="i"><use href="#i-up"/></svg></button>
+        <button data-down="${i}" title="Move down"><svg class="i"><use href="#i-down"/></svg></button>
+        <button data-del="${i}" title="Remove"><svg class="i"><use href="#i-x"/></svg></button></li>`;
     }).join("");
     $("#stopCount").textContent = `${n} / ${MAX_STOPS}`;
-    const free = Math.max(0, n - (rt ? 1 : 2));
-    const ok = n >= (rt ? 3 : 2);
-    $("#solveBtn").disabled = !ok || state.polling;
-    $("#solveHint").textContent = ok ? hintFor(free) : (rt ? "Round trip needs at least 3 stops" : "Add at least 2 stops");
-  }
-  function hintFor(free) {
-    if (free < 2) return "Only one possible order — nothing to optimise quantumly";
-    const fact = [1, 1, 2, 6, 24, 120, 720, 5040][free];
-    if (free <= 7) return `${free} stops to order · ${fact.toLocaleString()} routes · ${Math.ceil(Math.log2(fact))} qubits (compact)`;
-    return `${free} stops to order · hybrid Q-LNS with ≤ 7-qubit circuits`;
+    updateRunState();
   }
   $("#stopList").onclick = (e) => {
-    const b = e.target.closest("button"); if (!b) return;
-    if (b.dataset.del) removeStop(+b.dataset.del);
-    if (b.dataset.up) moveStop(+b.dataset.up, -1);
-    if (b.dataset.down) moveStop(+b.dataset.down, 1);
+    const b = e.target.closest("button"); if (!b || S.busy) return;
+    const i = +(b.dataset.up ?? b.dataset.down ?? b.dataset.del);
+    if (b.dataset.del !== undefined) S.stops.splice(i, 1);
+    else { const j = i + (b.dataset.up !== undefined ? -1 : 1); if (j < 0 || j >= S.stops.length) return; [S.stops[i], S.stops[j]] = [S.stops[j], S.stops[i]]; }
+    invalidate(); renderStops();
   };
-  $("#roundTrip").onchange = () => { clearRoute(); renderStops(); };
-  $("#clearBtn").onclick = () => { state.stops = []; clearRoute(); renderStops(); resetLab(); };
-
-  for (const [k, p] of Object.entries(PRESETS)) $("#presetSelect").insertAdjacentHTML("beforeend", `<option value="${k}">${esc(p.name)}</option>`);
-  $("#presetSelect").onchange = (e) => {
-    const p = PRESETS[e.target.value]; if (!p) return;
-    state.stops = p.stops.map(([name, lat, lng]) => ({ name, lat, lng }));
-    clearRoute(); renderStops(); resetLab();
-    map.fitBounds(L.latLngBounds(state.stops.map((s) => [s.lat, s.lng])), { padding: [40, 40] });
-    e.target.value = "";
+  $("#roundTrip").onchange = () => { invalidate(); renderStops(); };
+  $("#clearStops").onclick = () => { if (S.busy) return; S.stops = []; invalidate(); renderStops(); };
+  for (const [k, p] of Object.entries(ROUTES)) $("#routePreset").insertAdjacentHTML("beforeend", `<option value="${k}">${esc(p.name)}</option>`);
+  $("#routePreset").onchange = (e) => {
+    const p = ROUTES[e.target.value]; e.target.value = ""; if (!p || S.busy) return;
+    S.stops = p.stops.map(([name, lat, lng]) => ({ name, lat, lng })); invalidate(); renderStops(); fitTo(S.stops);
   };
+  $("#locateBtn").onclick = () => navigator.geolocation?.getCurrentPosition(
+    (p) => { S.stops.unshift({ lat: p.coords.latitude, lng: p.coords.longitude, name: "My location" }); invalidate(); renderStops(); map.flyTo({ center: [p.coords.longitude, p.coords.latitude], zoom: 13 }); },
+    (e) => toast("Location unavailable: " + e.message), { enableHighAccuracy: true, timeout: 10000 });
+  function fitTo(pts) {
+    if (!pts.length) return;
+    const b = new maplibregl.LngLatBounds(); pts.forEach((p) => b.extend([p.lng, p.lat]));
+    const wide = innerWidth > 860;
+    map.fitBounds(b, { padding: wide ? { top: 80, bottom: 60, left: 400, right: 460 } : 40, maxZoom: 14, duration: 900 });
+  }
 
-  // search (Nominatim)
-  let searchTimer;
-  $("#searchInput").addEventListener("input", (e) => {
-    clearTimeout(searchTimer);
-    const q = e.target.value.trim();
-    if (q.length < 3) { $("#searchResults").classList.remove("open"); return; }
-    searchTimer = setTimeout(async () => {
+  // search
+  let searchT;
+  $("#search").addEventListener("input", (e) => {
+    clearTimeout(searchT); const q = e.target.value.trim(); const list = $("#searchList");
+    if (q.length < 3) { list.hidden = true; return; }
+    searchT = setTimeout(async () => {
       try {
         const c = map.getCenter();
-        const res = await fetchJSON(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=${encodeURIComponent(q)}&viewbox=${c.lng - 1},${c.lat + 1},${c.lng + 1},${c.lat - 1}`, {}, 8000);
-        $("#searchResults").innerHTML = res.length ? res.map((r, i) => `<button data-i="${i}"><b>${esc(r.name || r.display_name.split(",")[0])}</b><small>${esc(r.display_name)}</small></button>`).join("")
-          : `<button disabled>No results</button>`;
-        $("#searchResults").classList.add("open");
-        $("#searchResults").onclick = (ev) => {
-          const b = ev.target.closest("button[data-i]"); if (!b) return;
-          const r = res[+b.dataset.i];
-          addStop({ lat: +r.lat, lng: +r.lon, name: r.name || r.display_name.split(",")[0] });
-          map.setView([+r.lat, +r.lon], Math.max(map.getZoom(), 13));
-          $("#searchResults").classList.remove("open"); $("#searchInput").value = "";
+        const res = await getJSON(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=${encodeURIComponent(q)}&viewbox=${c.lng - 1},${c.lat + 1},${c.lng + 1},${c.lat - 1}`, {}, 8000);
+        list.innerHTML = res.length ? res.map((r, i) => `<button data-i="${i}"><b>${esc(r.name || r.display_name.split(",")[0])}</b><small>${esc(r.display_name)}</small></button>`).join("") : `<button disabled>No results</button>`;
+        list.hidden = false;
+        list.onclick = (ev) => {
+          const b = ev.target.closest("[data-i]"); if (!b) return; const r = res[+b.dataset.i];
+          const p = { lat: +r.lat, lng: +r.lon, name: r.name || r.display_name.split(",")[0] };
+          if (S.mode === "route") addStop(p); else addSite(p);
+          map.flyTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 13) });
+          list.hidden = true; $("#search").value = "";
         };
-      } catch { toast("Search unavailable"); }
+      } catch { toast("Place search unavailable"); }
     }, 350);
   });
-  document.addEventListener("click", (e) => { if (!e.target.closest(".search")) $("#searchResults").classList.remove("open"); });
+  document.addEventListener("click", (e) => { if (!e.target.closest(".search")) $("#searchList").hidden = true; });
 
-  // my location
-  $("#locateBtn").onclick = () => {
-    if (!navigator.geolocation) return toast("Geolocation not supported");
-    navigator.geolocation.getCurrentPosition((p) => {
-      const s = { lat: p.coords.latitude, lng: p.coords.longitude, name: "My location" };
-      state.stops.unshift(s); clearRoute(); renderStops(); map.setView([s.lat, s.lng], 14);
-    }, (err) => toast("Location error: " + err.message), { enableHighAccuracy: true, timeout: 10000 });
-  };
-
-  // nearby (Overpass)
-  $$("[data-nearby]").forEach((b) => b.onclick = async () => {
-    const tag = b.dataset.nearby, c = map.getCenter();
-    toast(`Searching nearby ${tag.replace("_", " ")}…`);
-    const q = `[out:json][timeout:15];node["amenity"="${tag}"](around:2500,${c.lat},${c.lng});out 6;`;
-    try {
-      const j = await fetchJSON("https://overpass-api.de/api/interpreter", { method: "POST", body: q }, 20000);
-      const els = (j.elements || []).slice(0, 4);
-      if (!els.length) return toast("Nothing found nearby — zoom/pan the map first");
-      els.forEach((el) => addStop({ lat: el.lat, lng: el.lon, name: el.tags?.name || tag.replace("_", " ") }));
-      toast(`Added ${els.length} ${tag.replace("_", " ")} stops`);
-    } catch { toast("Overpass API unavailable"); }
-  });
-
-  // ------------------------------------------------------------------ backend
-  async function checkHealth() {
-    const pill = $("#backendPill");
-    try {
-      const h = await fetchJSON(`${API}/api/health`, {}, 6000);
-      state.health = h;
-      pill.className = "pill pill-ok";
-      pill.textContent = `Qiskit ${h.qiskit} · online`;
-      pill.title = `Aer ${h.qiskit_aer} · runtime ${h.qiskit_ibm_runtime || "not installed"}`;
-      const devSel = $("#device");
-      for (const opt of devSel.options) {
-        const d = h.devices[opt.value];
-        opt.disabled = !d?.available;
-        if (opt.value === "ibm" && !d?.available) opt.textContent = "Real IBM Quantum hardware (set QISKIT_IBM_TOKEN)";
-      }
-      $("#fakeBackend").innerHTML = (h.devices.noisy.backends || []).map((b) => `<option>${esc(b)}</option>`).join("");
-      $("#offlineBanner").hidden = true;
-    } catch {
-      state.health = null;
-      pill.className = "pill pill-bad"; pill.textContent = "backend offline";
-      pill.title = `Could not reach ${API}. Start it with: python backend/app.py`;
-    }
+  // ================================================================ coverage data
+  function addSite(p) {
+    if (S.sites.length >= MAX_SITES) return toast(`Up to ${MAX_SITES} candidate sites (one qubit each)`);
+    S.sites.push({ lat: p.lat, lng: p.lng, name: p.name || "Site" }); invalidate(); renderSites();
   }
-  $("#device").onchange = () => { $("#fakeField").hidden = $("#device").value !== "noisy"; };
-
-  // settings
-  $("#settingsBtn").onclick = () => { $("#apiInput").value = API; $("#settingsDlg").showModal(); };
-  $("#saveSettings").onclick = () => {
-    const v = $("#apiInput").value.trim().replace(/\/$/, "");
-    if (v) { API = v; store.set("qmp_api", v); checkHealth(); }
+  function renderSites() {
+    S.siteMarkers.forEach((m) => m.remove());
+    const open = S.result?.kind === "place" ? new Set(S.result.solution.sites) : new Set();
+    S.siteMarkers = S.sites.map((s, i) => {
+      const el = mk(`site${open.has(i) ? " open" : ""}`, String(i + 1)); el.title = s.name;
+      const m = new maplibregl.Marker({ element: el }).setLngLat([s.lng, s.lat]).addTo(map);
+      if (S.mode !== "place") el.style.display = "none";
+      return m;
+    });
+    $("#siteList").innerHTML = S.sites.map((s, i) => `<li><span class="tag${open.has(i) ? " e" : ""}">${i + 1}</span><span class="nm" title="${esc(s.name)}">${esc(s.name)}</span><button data-rm="${i}" title="Remove"><svg class="i"><use href="#i-x"/></svg></button></li>`).join("");
+    $("#siteCount").textContent = `${S.sites.length} / ${MAX_SITES}`;
+    $("#demandCount").textContent = String(S.demand.length);
+    redrawMapData(); updateRunState();
+  }
+  $("#siteList").onclick = (e) => { const b = e.target.closest("[data-rm]"); if (!b || S.busy) return; S.sites.splice(+b.dataset.rm, 1); invalidate(); renderSites(); };
+  for (const [k, c] of Object.entries(CITIES)) $("#placePreset").insertAdjacentHTML("beforeend", `<option value="${k}">${esc(c.name)}</option>`);
+  $("#placePreset").onchange = (e) => {
+    const key = e.target.value, c = CITIES[key]; if (!c) return;
+    if (c.snap) { loadOsm(key); return; }
+    map.flyTo({ center: c.c, zoom: c.z, pitch: 30, duration: 1400 });
+    map.once("moveend", () => loadOsm());
   };
 
-  // ------------------------------------------------------------------ distances
-  async function roadMatrix(stops, transport) {
-    const coords = stops.map((s) => `${s.lng.toFixed(6)},${s.lat.toFixed(6)}`).join(";");
-    const url = `https://routing.openstreetmap.de/${OSRM_PROFILE[transport]}/table/v1/driving/${coords}?annotations=distance`;
-    const j = await fetchJSON(url, {}, 15000);
-    if (j.code !== "Ok" || !j.distances) throw new Error("OSRM table failed");
-    const n = stops.length;
-    const D = j.distances.map((row) => row.map((m) => (m === null ? NaN : m / 1000)));
-    // symmetrise (average both directions) so 2-opt and the QUBO see one cost per edge
+  function farthestSample(items, n) {
+    if (items.length <= n) return items;
+    const out = [items[0]], rest = items.slice(1);
+    while (out.length < n) {
+      let bi = 0, bd = -1;
+      rest.forEach((it, i) => { const d = Math.min(...out.map((o) => hav(o, it))); if (d > bd) { bd = d; bi = i; } });
+      out.push(rest.splice(bi, 1)[0]);
+    }
+    return out;
+  }
+  // Public Overpass servers are often busy: one combined query, mirrors as fallback.
+  const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+  async function overpassLive(bb) {
+    const q = `[out:json][timeout:60];nwr["amenity"~"^(hospital|clinic|fire_station)$"](${bb});out center qt 200;node["place"~"^(suburb|neighbourhood|quarter|village|town|hamlet)$"](${bb});out qt 600;`;
+    let lastErr;
+    for (const [i, url] of OVERPASS.entries()) {
+      $("#loadOsm").lastChild.textContent = `Querying OpenStreetMap${i ? ` (mirror ${i})` : ""}… up to a minute`;
+      try {
+        const j = await getJSON(url, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } }, 70000);
+        const el = j.elements || [];
+        return {
+          facilities: el.filter((e) => e.tags?.amenity).map((e) => ({ lat: e.lat ?? e.center?.lat, lng: e.lon ?? e.center?.lon, name: e.tags.name || e.tags.amenity.replace("_", " ") })),
+          places: el.filter((e) => e.tags?.place).map((e) => ({ lat: e.lat, lng: e.lon, name: e.tags.name || e.tags.place, population: e.tags.population })),
+          label: "live OpenStreetMap query",
+        };
+      } catch (e) { lastErr = e; }
+    }
+    throw new Error(`all Overpass servers are busy (${lastErr?.message}). Try again in a minute, or pick a city with a saved snapshot`);
+  }
+  async function loadOsm(snapshotKey = null) {
+    if (S.busy) return;
+    $("#loadOsm").disabled = true;
+    try {
+      let data;
+      if (snapshotKey) {
+        const snap = await getJSON(`data/coverage-${snapshotKey}.json`, {}, 15000);
+        data = { facilities: snap.facilities, places: snap.places, label: `OpenStreetMap snapshot retrieved ${snap.retrieved} (ODbL)` };
+      } else {
+        const b = map.getBounds();
+        data = await overpassLive(`${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}`);
+      }
+      // OSM sometimes tags veterinary clinics as amenity=hospital; they are not ambulance bases.
+      const NOT_HUMAN = /\b(animal|veterinary|vet|pet|cattle|livestock)\b/i;
+      const sites = data.facilities.filter((s) => Number.isFinite(s.lat) && !NOT_HUMAN.test(s.name))
+        .map((s) => ({ ...s, named: !/^(hospital|clinic|fire station)$/.test(s.name) }));
+      let dem = data.places.map((p) => ({ lat: p.lat, lng: p.lng, name: p.name, pop: parseInt(String(p.population || "").replace(/[^0-9]/g, ""), 10) }));
+      if (sites.length < 4 || dem.length < 5) throw new Error(`only ${sites.length} facilities and ${dem.length} places here. Zoom out or try another area`);
+      sites.sort((a, b2) => (b2.named - a.named));
+      S.sites = farthestSample(sites, MAX_SITES).map(({ lat, lng, name }) => ({ lat, lng, name }));
+      dem = farthestSample(dem, MAX_DEMAND);
+      const tagged = dem.filter((d) => Number.isFinite(d.pop) && d.pop > 0);
+      let note;
+      if (tagged.length >= dem.length * 0.5) {
+        const med = tagged.map((d) => d.pop).sort((a, b2) => a - b2)[Math.floor(tagged.length / 2)];
+        dem.forEach((d) => { d.weight = Number.isFinite(d.pop) && d.pop > 0 ? d.pop : med; });
+        note = `${tagged.length}/${dem.length} places carry an OSM population tag; the rest use the median (${med.toLocaleString()}).`;
+      } else {
+        dem.forEach((d) => { d.weight = 1; });
+        note = `Only ${tagged.length}/${dem.length} places carry an OSM population tag, so all places are weighted equally.`;
+      }
+      S.demand = dem.map(({ lat, lng, name, weight }) => ({ lat, lng, name, weight }));
+      S.placeSource = `${data.label}. ${note}`;
+      $("#placeHint").innerHTML = `Loaded <b>${S.sites.length} facilities</b> (of ${sites.length}) and <b>${S.demand.length} places</b> (of ${data.places.length}, spatially sampled) from the ${esc(data.label)}. ${esc(note)}`;
+      $("#k").max = Math.min(6, S.sites.length - 1);
+      invalidate(); renderSites();
+      if (snapshotKey) fitTo([...S.sites, ...S.demand]);
+    } catch (e) { toast("OpenStreetMap: " + e.message, 7000); }
+    finally { $("#loadOsm").disabled = false; $("#loadOsm").lastChild.textContent = "Load real data for this map view"; }
+  }
+  $("#loadOsm").onclick = () => loadOsm();
+
+  // ================================================================ backend
+  async function health() {
+    try {
+      const h = await getJSON(`${API}/api/health`, {}, 6000);
+      S.health = h;
+      $("#statusDot").className = "dot ok";
+      $("#statusText").textContent = `qroute ${h.qroute} · qiskit ${h.qiskit}`;
+      $("#ver").textContent = `v${h.version}`;
+      const sel = $("#device"), cur = sel.value;
+      sel.innerHTML = `<option value="aer">Ideal simulator · Qiskit Aer</option>` +
+        h.devices.fake.map((f) => `<option value="fake:${f}">${f.replace("Fake", "IBM ")} · noise model</option>`).join("") +
+        (h.devices.ibm ? `<option value="ibm">Real IBM Quantum processor · least busy</option>` : `<option value="ibm" disabled>Real IBM Quantum processor · server not configured</option>`);
+      if ([...sel.options].some((o) => o.value === cur && !o.disabled)) sel.value = cur;
+      $("#chipSelect").innerHTML = h.devices.fake.map((f) => `<option>${f}</option>`).join("");
+    } catch {
+      S.health = null; $("#statusDot").className = "dot bad"; $("#statusText").textContent = "backend offline";
+    }
+    updateRunState();
+  }
+  $("#settingsBtn").onclick = () => { $("#apiUrl").value = API; $("#settings").showModal(); };
+  $("#saveApi").onclick = () => { const v = $("#apiUrl").value.trim().replace(/\/$/, ""); if (v) { API = v; store.set("qmp_api", v); health(); } };
+
+  function invalidate() { if (S.result) { S.result = null; resetConsole(); } stopAnim(); S.routeCoords = []; redrawMapData(); }
+
+  function updateRunState() {
+    let ok = false, hint = "";
+    const fact = (k) => [1, 1, 2, 6, 24, 120, 720, 5040, 40320][k];
+    if (S.mode === "route") {
+      const rt = $("#roundTrip").checked, n = S.stops.length, k = Math.max(0, n - (rt ? 1 : 2));
+      ok = n >= (rt ? 3 : 2);
+      hint = !ok ? (rt ? "A round trip needs at least 3 stops." : "Add at least 2 stops.")
+        : k < 2 ? "Only one possible order. Nothing to optimise."
+        : k <= 7 ? `<b>${k}</b> stops to order · <b>${fact(k).toLocaleString()}</b> routes · <b>${Math.ceil(Math.log2(fact(k)))}</b> qubits (compact encoding)`
+        : `<b>${k}</b> stops to order: hybrid Q-LNS, circuits of at most 7 qubits`;
+    } else {
+      const n = S.sites.length, k = +$("#k").value;
+      ok = n >= 3 && S.demand.length > 0 && k >= 1 && k < n;
+      const comb = (a, b) => { let r = 1; for (let i = 1; i <= b; i++) r = r * (a - b + i) / i; return Math.round(r); };
+      hint = !ok ? "Load real data (or click the map to add candidate sites)." : `Choose <b>${k}</b> of <b>${n}</b> sites · <b>${comb(n, k).toLocaleString()}</b> plans · <b>${n}</b> qubits, every shot a valid plan`;
+    }
+    if (!S.health) hint += `<br><span style="color:var(--bad)">Backend offline. Start it with <code>python backend/app.py</code>.</span>`;
+    $("#sizeHint").innerHTML = hint;
+    $("#runBtn").disabled = !ok || S.busy || !S.health;
+    $("#runBtn").textContent = S.busy ? "Running…" : S.mode === "route" ? "Optimise route" : "Place stations";
+  }
+  $("#k").oninput = () => { invalidate(); renderSites(); };
+  $("#radius").oninput = () => { invalidate(); };
+
+  // ---------------------------------------------------------------- OSRM
+  const tp = () => $('input[name="tp"]:checked').value;
+  const coordStr = (pts) => pts.map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(";");
+  async function osrmDistances(pts) {
+    const j = await getJSON(`https://routing.openstreetmap.de/${OSRM[tp()]}/table/v1/driving/${coordStr(pts)}?annotations=distance`, {}, 20000);
+    if (j.code !== "Ok") throw new Error("OSRM");
+    const n = pts.length, D = j.distances.map((r) => r.map((m) => (m === null ? NaN : m / 1000)));
     for (let i = 0; i < n; i++) for (let k = i + 1; k < n; k++) {
-      let v = (D[i][k] + D[k][i]) / 2;
-      if (!Number.isFinite(v)) v = haversine(stops[i], stops[k]) * 1.3;
-      D[i][k] = D[k][i] = v;
+      let v = (D[i][k] + D[k][i]) / 2; if (!Number.isFinite(v)) v = hav(pts[i], pts[k]) * 1.3; D[i][k] = D[k][i] = v;
     }
     for (let i = 0; i < n; i++) D[i][i] = 0;
     return D;
   }
-  async function roadGeometry(points, transport) {
-    const coords = points.map((s) => `${s.lng.toFixed(6)},${s.lat.toFixed(6)}`).join(";");
-    const url = `https://routing.openstreetmap.de/${OSRM_PROFILE[transport]}/route/v1/driving/${coords}?overview=full&geometries=geojson`;
-    const j = await fetchJSON(url, {}, 15000);
-    const g = j?.routes?.[0]?.geometry?.coordinates;
-    if (!g) throw new Error("no geometry");
-    return g.map(([lng, lat]) => [lat, lng]);
+  async function osrmMinutes(demand, sites) {
+    const pts = [...demand, ...sites], D = demand.length;
+    const src = demand.map((_, i) => i).join(";"), dst = sites.map((_, i) => D + i).join(";");
+    const j = await getJSON(`https://routing.openstreetmap.de/${OSRM[tp()]}/table/v1/driving/${coordStr(pts)}?sources=${src}&destinations=${dst}&annotations=duration`, {}, 30000);
+    if (j.code !== "Ok") throw new Error("OSRM");
+    return j.durations.map((row, d) => row.map((s, i) => (s === null ? hav(demand[d], sites[i]) * 1.3 / 30 * 60 : s / 60)));
+  }
+  async function osrmGeometry(pts) {
+    const j = await getJSON(`https://routing.openstreetmap.de/${OSRM[tp()]}/route/v1/driving/${coordStr(pts)}?overview=full&geometries=geojson`, {}, 20000);
+    const g = j?.routes?.[0]?.geometry?.coordinates; if (!g) throw new Error("no geometry"); return g;
   }
 
-  // ------------------------------------------------------------------ solve
-  function request(D) {
-    const transport = document.querySelector('input[name="transport"]:checked').value;
-    const body = {
-      locations: state.stops.map((s) => ({ lat: s.lat, lng: s.lng, name: s.name })),
-      round_trip: $("#roundTrip").checked, transport, traffic: $("#traffic").checked,
-      solver: $("#solver").value, device: $("#device").value,
-      qaoa: {
-        encoding: $("#encoding").value, reps: +$("#reps").value, shots: +$("#shots").value,
-        objective: $("#objective").value, cvar_alpha: +$("#alpha").value,
-        restarts: +$("#restarts").value, maxiter: +$("#maxiter").value,
-      },
-      hybrid: { window: 4, classical_moves: $("#hybridClassical").checked },
-    };
-    if ($("#device").value === "noisy") body.backend_name = $("#fakeBackend").value;
-    if (D) { body.distance_matrix = D; body.distance_source = `OSRM road network (${transport})`; }
-    return body;
+  // ---------------------------------------------------------------- run
+  const STEP = { baselines: "encode", encoded: "train", training: "train", transpiling: "compile", executing: "execute", queued: "execute", qlns: "train" };
+  const ORDER = ["encode", "train", "compile", "execute", "verify"];
+  function pipe(active, failed = false) {
+    const ai = ORDER.indexOf(active);
+    $$(".step").forEach((el) => {
+      const i = ORDER.indexOf(el.dataset.step);
+      el.className = "step" + (active === "all" || i < ai ? " done" : i === ai ? (failed ? " fail" : " active") : "");
+    });
   }
+  const note = (t) => { $("#pipeNote").textContent = t; };
 
-  function showProgress(stage, detail = "") {
-    $("#progress").hidden = false; $("#progStage").textContent = stage; $("#progDetail").textContent = detail;
-  }
-  const hideProgress = () => { $("#progress").hidden = true; };
-
-  const STAGES = {
-    queued: "Queued", baselines: "Running classical baselines", connecting: "Connecting to device",
-    encoding: "Encoding route into qubits", optimising: "Training QAOA angles", compiling: "Transpiling circuit",
-    executing: "Executing on quantum device", hybrid: "Hybrid Q-LNS sweep", queued_on_hardware: "Queued on IBM Quantum",
-  };
-
-  async function solve() {
-    if (state.polling) return;
-    stopNav();
-    const transport = document.querySelector('input[name="transport"]:checked').value;
-    state.polling = true; renderStops();
-    resetLab(true);
+  async function run() {
+    if (S.busy) return;
+    S.busy = true; stopAnim(); S.result = null; resetConsole(); updateRunState();
+    renderStops(); pipe("encode"); note("preparing request");
     try {
-      let D = null;
-      if ($("#roadDist").checked) {
-        showProgress("Fetching road distances", "OSRM table service");
-        try { D = await roadMatrix(state.stops, transport); }
-        catch { toast("Road distances unavailable — using great-circle estimate"); }
+      const qaoa = { reps: +$("#reps").value, shots: +$("#shots").value, restarts: +$("#restarts").value,
+        objective: $("#objective").value, cvar_alpha: +$("#alpha").value, encoding: $("#encoding").value };
+      let path, body;
+      if (S.mode === "route") {
+        body = { stops: S.stops, round_trip: $("#roundTrip").checked, transport: tp(), solver: $("#solver").value,
+          device: $("#device").value, qaoa, qlns: { classical_moves: $("#qlnsClassical").checked } };
+        if ($("#roads").checked) {
+          note("fetching road-network distances (OSRM)");
+          try { body.distance_matrix = await osrmDistances(S.stops); body.distance_source = `OSRM road network (${tp()}), averaged both directions`; }
+          catch { toast("Road distances unavailable. Using great-circle estimates."); }
+        }
+        path = "/api/route";
+      } else {
+        body = { sites: S.sites, demand: S.demand, k: +$("#k").value, radius_min: +$("#radius").value, transport: tp(),
+          device: $("#device").value, solver: "qaoa", qaoa: { ...qaoa, encoding: "auto" } };
+        if ($("#placeRoads").checked) {
+          note("fetching road-network travel times (OSRM)");
+          try { body.travel_minutes = await osrmMinutes(S.demand, S.sites); body.travel_source = `OSRM road network (${tp()}) travel times`; }
+          catch { toast("Travel times unavailable. Using distance-based estimates."); }
+        }
+        path = "/api/place";
       }
-      if (!state.health) await checkHealth();
-      if (!state.health) { await offlineSolve(D); return; }
-
-      showProgress("Submitting job");
-      const { job_id } = await fetchJSON(`${API}/api/solve`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request(D)),
-      });
-      const t0 = performance.now();
+      const { job_id } = await post(path, body);
+      const t0 = performance.now(); let lastHist = 0;
       for (;;) {
-        await sleep(400);
-        const j = await fetchJSON(`${API}/api/jobs/${job_id}`, {}, 10000);
-        const p = j.progress || {};
-        const secs = ((performance.now() - t0) / 1000).toFixed(0);
-        let detail = `${secs}s`;
-        if (p.evaluations) detail += ` · ${p.evaluations} circuit evaluations · best ⟨E⟩ ${fmt(p.best_energy, 3)}`;
-        if (p.qubits) detail += ` · ${p.qubits} qubits`;
-        if (p.stage === "hybrid") detail += ` · sweep ${p.sweep} (blocks of ${p.block_size}) · window ${p.windows_done} · ${fmt(p.current_cost_km)} km`;
-        if (p.ibm_job_id) detail += ` · job ${p.ibm_job_id}`;
-        if (p.device) detail += ` · ${p.device}`;
-        showProgress(STAGES[p.stage] || p.stage || "Working…", detail);
-        if (p.history) liveConvergence(p.history);
-        if (j.status === "done") { await render(j.result); break; }
+        await sleep(350);
+        const j = await getJSON(`${API}/api/jobs/${job_id}`, {}, 15000);
+        const p = j.progress || {}, secs = ((performance.now() - t0) / 1000).toFixed(1);
+        if (STEP[p.stage]) pipe(STEP[p.stage]);
+        let t = `${secs}s · ${p.stage || "queued"}`;
+        if (p.qubits) t += ` · ${p.qubits} qubits`;
+        if (p.evaluations) t += ` · ${p.evaluations} evaluations · best ${fmt(p.best, 4)}`;
+        if (p.backend) t += ` · ${p.backend}`;
+        if (p.job_id) t += ` · IBM job ${p.job_id}`;
+        if (p.stage === "qlns") t += ` · sweep ${p.sweep}, blocks of ${p.block}, ${fmt(p.cost)} km`;
+        note(t);
+        if (p.history && p.history.length !== lastHist && performance.now() - (S._lastChart || 0) > 600) {
+          lastHist = p.history.length; S._lastChart = performance.now(); trainChart(p.history, true);
+        }
+        if (j.status === "done") { pipe("all"); note(`done in ${secs}s · recorded in ledger as ${j.result.ledger?.id}`); await show(j.result); break; }
         if (j.status === "error") throw new Error(j.error);
       }
     } catch (e) {
-      toast("Solve failed: " + e.message, 6000);
-    } finally {
-      state.polling = false; hideProgress(); renderStops();
+      pipe($$(".step.active")[0]?.dataset.step || "encode", true); note("failed: " + e.message); toast(e.message, 7000);
+    } finally { S.busy = false; updateRunState(); renderStops(); }
+  }
+  $("#runBtn").onclick = run;
+
+  async function show(r) {
+    S.result = r;
+    const q = r.quantum;
+    if (q?.physical_qubits?.length && q.backend) S.physical[q.backend] = q.physical_qubits;
+    if (r.kind === "route") {
+      const pts = r.solution.route.map((i) => r.stops[i]);
+      S.routeStraight = false;
+      try { S.routeCoords = await osrmGeometry(pts); } catch { S.routeCoords = pts.map((p) => [p.lng, p.lat]); S.routeStraight = true; }
+      renderStops(); fitTo(pts); $("#driveBtn").disabled = false;
+    } else { renderSites(); fitTo([...r.sites, ...r.demand]); }
+    redrawMapData(); renderConsole(r);
+  }
+
+  // ================================================================ console
+  $$(".tabs button").forEach((b) => b.onclick = () => {
+    $$(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+    $$(".pane").forEach((p) => p.classList.toggle("on", p.id === "p-" + b.dataset.tab));
+    Object.values(S.charts).forEach((c) => c.resize());
+  });
+  function resetConsole() {
+    $("#resultEmpty").hidden = false; $("#resultBody").hidden = true;
+    Object.values(S.charts).forEach((c) => c.destroy()); S.charts = {};
+    $("#trainNote").textContent = ""; $("#shotTable").innerHTML = "";
+    $("#circuitBody").innerHTML = "Run QAOA to see the circuit."; $("#circuitBody").className = "empty";
+    $("#compareBody").innerHTML = "Run something to compare against classical solvers."; $("#compareBody").className = "empty";
+    $("#driveBtn").disabled = true; pipe("none"); note("idle");
+    if (S.mode === "place") renderSites();
+  }
+  const kpi = (k, v, s = "", cls = "") => `<div class="kpi ${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`;
+
+  function renderConsole(r) {
+    $("#resultEmpty").hidden = true; $("#resultBody").hidden = false;
+    const q = r.quantum, sol = r.solution;
+    let h = "";
+    if (r.kind === "route") {
+      const gap = sol.optimal_km ? (sol.km / sol.optimal_km - 1) * 100 : null;
+      h += `<div class="hero"><div><span class="v">${fmt(sol.km)}</span><span class="u">km</span></div><div><span class="v">${fmt(sol.minutes, 0)}</span><span class="u">min</span></div>
+        <span class="verdict ${sol.is_optimal ? "good" : "warn"}">${sol.is_optimal ? "proven optimal" : gap !== null ? `+${fmt(gap, 1)}% vs optimum` : "best found"}</span></div>`;
+    } else {
+      h += `<div class="hero"><div><span class="v">${pct(sol.coverage, 1)}</span><span class="u">covered</span></div><div><span class="v">${fmt(sol.mean_minutes, 1)}</span><span class="u">min avg</span></div>
+        <span class="verdict ${sol.is_optimal ? "good" : "warn"}">${sol.is_optimal ? "proven optimal" : "suboptimal"}</span></div>`;
     }
-  }
-  $("#solveBtn").onclick = solve;
-
-  // Fallback when no backend: honest classical result, computed here.
-  async function offlineSolve(D) {
-    const n = state.stops.length, rt = $("#roundTrip").checked;
-    if (!D) D = state.stops.map((a) => state.stops.map((b) => haversine(a, b) * 1.3));
-    const end = rt ? 0 : n - 1;
-    const free = [...Array(n).keys()].filter((i) => i !== 0 && i !== end);
-    let route = [0], rem = new Set(free);
-    while (rem.size) { const c = route.at(-1); const nx = [...rem].reduce((a, b) => (D[c][b] < D[c][a] ? b : a)); route.push(nx); rem.delete(nx); }
-    route.push(end);
-    const cost = (r) => r.slice(1).reduce((s, v, i) => s + D[r[i]][v], 0);
-    for (let improved = true; improved;) {
-      improved = false;
-      for (let i = 1; i < route.length - 2; i++) for (let k = i + 1; k < route.length - 1; k++) {
-        const d = D[route[i - 1]][route[k]] + D[route[i]][route[k + 1]] - D[route[i - 1]][route[i]] - D[route[k]][route[k + 1]];
-        if (d < -1e-12) { route.splice(i, k - i + 1, ...route.slice(i, k + 1).reverse()); improved = true; }
-      }
+    h += `<div class="kpis">`;
+    if (q?.type === "qaoa") {
+      const c = q.circuit_stats.compiled;
+      h += kpi("Qubits", q.encoding.num_qubits, `${q.encoding.name} encoding`) +
+        kpi("Search space", (q.encoding.valid_solutions || 0).toLocaleString(), r.kind === "route" ? "valid routes" : "valid plans") +
+        kpi("Optimal shots", pct(q.optimal_rate), `of ${q.shots.toLocaleString()} measured`) +
+        kpi("Random guess", pct(q.random_optimal_probability), "one valid answer at random") +
+        kpi("Amplification", `${fmt(q.amplification, 1)}×`, `ideal state ${fmt(q.ideal_amplification, 1)}×`, q.amplification > 1.5 ? "good" : q.amplification >= 1 ? "warn" : "bad") +
+        kpi("Valid shots", pct(q.valid_rate, 0), "decode to a feasible answer") +
+        kpi("2-qubit gates", c.two_qubit_gates, `depth ${c.depth} on ${esc(q.backend)}`) +
+        kpi("Execution check", q.execution_check.consistent ? "pass" : "noise", `z = ${fmt(q.execution_check.z_score, 1)}`, q.execution_check.consistent ? "good" : "warn");
+    } else if (q?.type === "qlns") {
+      h += kpi("QAOA circuits", q.qaoa_calls, `≤ ${q.max_qubits} qubits each`) +
+        kpi("Window success", pct(q.window_success_rate, 0), "QAOA hit the window optimum") +
+        kpi("Saved by QAOA", `${fmt(q.quantum_gain)} km`, "block re-ordering moves", q.quantum_gain > 0 ? "good" : "") +
+        kpi("Saved by 2-opt", `${fmt(q.classical_gain)} km`, "classical moves") +
+        kpi("Start (greedy)", `${fmt(q.initial_cost)} km`, "nearest neighbour") +
+        kpi("Improvement", `${fmt((1 - q.cost / q.initial_cost) * 100, 1)}%`, "vs greedy start");
+    } else {
+      h += kpi("Solver", "classical", r.kind === "route" ? "Held-Karp / 2-opt" : "exhaustive search");
     }
-    const km = cost(route);
-    $("#offlineBanner").hidden = false;
-    await render({
-      offline: true, solver: "classical (browser)",
-      problem: { stops: n, free_stops: free.length, round_trip: rt, distance_source: "browser" },
-      locations: state.stops, solution: { route, cost_km: km, minutes: km / 40 * 60, names: route.map((i) => state.stops[i].name) },
-      quantum: null, benchmark: {}, comparison: {},
-    });
-  }
-
-  // ------------------------------------------------------------------ render
-  async function render(res) {
-    state.result = res;
-    const sol = res.solution, q = res.quantum;
-    const transport = document.querySelector('input[name="transport"]:checked').value;
-    // markers in visiting order
-    const order = sol.route;
-    const pts = order.map((i) => res.locations[i]);
-    state.markers.forEach((m) => map.removeLayer(m));
-    const seen = new Set();
-    state.markers = order.filter((i) => !seen.has(i) && seen.add(i)).map((i, pos) => {
-      const s = res.locations[i];
-      const label = pos === 0 ? "S" : String(pos);
-      const color = pos === 0 ? css("--good") : (!res.problem.round_trip && i === order.at(-1) ? css("--bad") : css("--accent"));
-      return L.marker([s.lat, s.lng], { icon: pinIcon(label, color) }).addTo(map).bindTooltip(`${pos}. ${esc(s.name)}`);
-    });
-    // geometry
-    if (state.routeLine) map.removeLayer(state.routeLine);
-    let coords = pts.map((s) => [s.lat, s.lng]), dashed = true;
-    try { coords = await roadGeometry(pts, transport); dashed = false; } catch { /* straight lines */ }
-    state.routeCoords = coords;
-    state.routeLine = L.polyline(coords, { color: css("--accent"), weight: 5, opacity: .9, dashArray: dashed ? "8 8" : null }).addTo(map);
-    map.fitBounds(state.routeLine.getBounds(), { padding: [50, 50] });
-
-    // route card
-    $("#routeCard").hidden = false;
-    $("#rcKm").textContent = fmt(sol.cost_km, 2);
-    $("#rcMin").textContent = fmt(sol.minutes, 0);
-    const badge = $("#rcBadge");
-    if (res.offline) { badge.textContent = "classical (offline)"; badge.className = "badge warn"; }
-    else if (sol.is_optimal) { badge.textContent = "✓ proven optimal"; badge.className = "badge good"; }
-    else if (sol.optimal_cost_km) { badge.textContent = `+${fmt((sol.cost_km / sol.optimal_cost_km - 1) * 100, 1)}% vs optimum`; badge.className = "badge warn"; }
-    else { badge.textContent = res.solver; badge.className = "badge"; }
-    $("#rcSub").textContent = `${solverLabel(res)} · ${res.problem.distance_source || ""}`;
-
-    renderOverview(res);
-    renderConvergence(q);
-    renderMeasurements(q);
-    renderCircuit(q);
-    renderBench(res);
-  }
-
-  function solverLabel(res) {
-    const q = res.quantum;
-    if (!q) return res.solver === "classical" ? "Exact classical (Held-Karp)" : res.solver;
-    if (q.solver === "qaoa") return `QAOA p=${q.config.reps} · ${q.num_qubits} qubits · ${q.device?.name}`;
-    return `Hybrid Q-LNS · ${q.qaoa_calls} QAOA circuits ≤ ${q.max_qubits_per_circuit} qubits · ${q.device?.name}`;
-  }
-
-  function kpi(label, value, sub = "", cls = "") {
-    return `<div class="kpi ${cls}"><div class="l">${esc(label)}</div><div class="v">${value}</div><div class="s">${sub}</div></div>`;
-  }
-
-  function renderOverview(res) {
-    $("#overviewEmpty").hidden = true;
-    const k = $("#kpis"); k.hidden = false;
-    const sol = res.solution, q = res.quantum, notes = [];
-    let html = kpi("Distance", `${fmt(sol.cost_km)} km`, `${fmt(sol.minutes, 0)} min`) +
-      kpi("Optimality", sol.is_optimal ? "Optimal" : (sol.optimal_cost_km ? `+${fmt((sol.cost_km / sol.optimal_cost_km - 1) * 100, 1)}%` : "n/a"),
-        sol.optimal_cost_km ? `exact = ${fmt(sol.optimal_cost_km)} km` : "too large for exact", sol.is_optimal ? "good" : "warn") +
-      kpi("Search space", (res.problem.valid_routes ?? 0).toLocaleString(), `${res.problem.free_stops} stops to order`);
-    if (q?.solver === "qaoa") {
-      const amp = q.amplification;
-      html += kpi("Qubits", q.num_qubits, `${q.encoding.name} encoding · p=${q.config.reps}`) +
-        kpi("P(optimal) · ideal", pct(q.ideal.optimal_probability), `random: ${pct(q.baseline.optimal_probability)}`) +
-        kpi("Amplification", amp ? `${fmt(amp, 1)}×` : "–", `measured vs random · ideal ${fmt(q.ideal_amplification, 1)}×`, amp > 1.5 ? "good" : amp >= 1 ? "warn" : "bad") +
-        kpi("Optimal shots", pct(q.optimal_rate), `${q.device.shots} shots on ${esc(q.device.name)}`) +
-        kpi("Valid shots", pct(q.feasible_rate), q.encoding.name === "compact" ? "every state is a route" : "permutation constraints") +
-        kpi("Execution check", q.execution_check.consistent ? "Pass" : "Noise", `z = ${fmt(q.execution_check.z_score, 1)}`, q.execution_check.consistent ? "good" : "warn") +
-        kpi("2-qubit gates", q.circuit.compiled.two_qubit_gates, `depth ${q.circuit.compiled.depth} compiled`);
-      notes.push(`QAOA sampled the optimal route in <b>${pct(q.optimal_rate)}</b> of shots, against <b>${pct(q.baseline.optimal_probability)}</b> for a random valid route.`);
-      if (!q.execution_check.consistent) notes.push(`<span class="warn-t">The measured energy differs from the ideal state by ${fmt(q.execution_check.z_score, 1)}σ. This is device noise / decoherence on ${esc(q.device.name)}, as expected on today's hardware.</span>`);
-      if (q.route_source === "marginal_decoding") notes.push("The route was recovered by marginal (Hungarian) decoding over all shots.");
-      if (q.device.job_id) notes.push(`IBM Quantum job id: <code>${esc(q.device.job_id)}</code>`);
-    } else if (q?.solver === "hybrid") {
-      html += kpi("QAOA circuits", q.qaoa_calls, `≤ ${q.max_qubits_per_circuit} qubits each`) +
-        kpi("Quantum gain", `${fmt(q.gain.quantum_km)} km`, "saved by QAOA moves", q.gain.quantum_km > 0 ? "good" : "") +
-        kpi("Classical gain", `${fmt(q.gain.classical_km)} km`, q.classical_moves ? "saved by 2-opt" : "2-opt disabled") +
-        kpi("Window success", pct(q.qaoa_window_success_rate, 0), "QAOA found window optimum") +
-        kpi("vs greedy", `−${fmt(q.improvement_pct, 1)}%`, `from ${fmt(q.initial_route_cost_km)} km`);
-      notes.push(`Hybrid Q-LNS cut the greedy route by <b>${fmt(q.improvement_pct, 1)}%</b>. QAOA block re-orderings saved <b>${fmt(q.gain.quantum_km)} km</b>${q.classical_moves ? ` and 2-opt saved ${fmt(q.gain.classical_km)} km` : ""}.`);
+    h += `</div>`;
+    if (q?.type === "qaoa") {
+      h += `<div class="note">The optimum appeared in <b>${pct(q.optimal_rate)}</b> of shots, against <b>${pct(q.random_optimal_probability)}</b> for a random guess (<b>${fmt(q.amplification, 1)}×</b>).</div>`;
+      if (!q.execution_check.consistent) h += `<div class="note warn">Measured energy differs from the ideal state by <b>${fmt(q.execution_check.z_score, 1)}σ</b>. That is device noise on ${esc(q.backend)}, which is expected on current hardware.</div>`;
+      if (q.job_id) h += `<div class="note">IBM Quantum job <code>${esc(q.job_id)}</code> on <b>${esc(q.backend)}</b>.</div>`;
     }
-    const two = res.comparison?.["2opt"];
-    if (two && q) notes.push(`For comparison, classical 2-opt finds ${fmt(two.cost_km)} km in ${fmt(two.runtime_ms, 1)} ms. At these sizes classical methods are faster, which is expected.`);
-    if (res.offline) notes.push("The backend is offline, so the browser ran a nearest-neighbour + 2-opt heuristic. No quantum computation was performed.");
-    k.innerHTML = html;
-    $("#overviewNotes").innerHTML = notes.map((n) => `<div class="note">${n}</div>`).join("") +
-      `<div class="row gap-s"><button class="btn ghost sm" id="dlJson">⬇ Download full report (JSON)</button></div>`;
-    $("#dlJson").onclick = () => download("quantum-route-report.json", JSON.stringify(res, null, 2), "application/json");
+    const base = r.baselines;
+    if (r.kind === "route" && base?.["2opt"] && q) h += `<div class="note">Classical 2-opt finds ${fmt(base["2opt"].cost)} km in ${fmt(base["2opt"].runtime_ms, 1)} ms. Classical methods are faster at this size.</div>`;
+    if (r.kind === "place" && base?.greedy && q) h += `<div class="note">Greedy coverage gives ${pct(base.greedy.coverage)}${base.exact ? `; exhaustive search ${pct(base.exact.coverage)}` : ""}. At this size greedy is usually optimal too.</div>`;
+    h += `<div class="hint">${esc(r.distance_source || r.travel_source || "")}${S.mode === "place" && S.placeSource ? " · " + esc(S.placeSource) : ""}</div>`;
+    h += `<div class="row" style="margin-top:10px"><button class="btn sm" id="dlJson"><svg class="i"><use href="#i-dl"/></svg>Report (JSON)</button>${q?.backend && q.backend !== "aer_simulator" ? `<button class="btn sm ghost" id="seeChip"><svg class="i"><use href="#i-chip"/></svg>See qubits on chip</button>` : ""}</div>`;
+    $("#resultBody").innerHTML = h;
+    $("#dlJson").onclick = () => download(`quantum-maps-${r.kind}-${r.ledger?.id || "run"}.json`, JSON.stringify(r, null, 2), "application/json");
+    if ($("#seeChip")) $("#seeChip").onclick = () => { const f = (S.health?.devices.fake || []).find((n) => n.toLowerCase().replace("fake", "fake_") === q.backend); if (f) $("#chipSelect").value = f; setView("chip"); };
+
+    // training
+    if (q?.type === "qaoa") {
+      trainChart(q.history, false);
+      $("#trainNote").innerHTML = `${q.history.length} circuit evaluations · CVaR objective · multi-start COBYLA. Trained angles: γ = [${q.parameters.gammas.map((x) => fmt(x, 3)).join(", ")}], β = [${q.parameters.betas.map((x) => fmt(x, 3)).join(", ")}].`;
+      shotsChart(r); circuitPane(q);
+    } else if (q?.type === "qlns") {
+      traceChart(q); $("#trainNote").textContent = "Route length after each accepted move (green = QAOA, amber = 2-opt).";
+      $("#shotTable").innerHTML = windowsTable(q); $("#circuitBody").textContent = "Q-LNS builds a fresh small circuit for each window.";
+    }
+    comparePane(r);
   }
 
-  // ------------------------------------------------------------------ charts
-  function chartDefaults() {
-    Chart.defaults.color = css("--muted");
-    Chart.defaults.borderColor = css("--chart-grid");
-    Chart.defaults.font.family = "Inter, system-ui, sans-serif";
+  function chartBase() { Chart.defaults.color = cssv("--muted"); Chart.defaults.borderColor = cssv("--line"); Chart.defaults.font.family = "Inter, sans-serif"; Chart.defaults.font.size = 11; }
+  function chart(id, cfg) { chartBase(); S.charts[id]?.destroy(); S.charts[id] = new Chart($("#" + id), cfg); return S.charts[id]; }
+  function trainChart(hist, live) {
+    let best = Infinity; const bestA = hist.map((v) => (best = Math.min(best, v)));
+    chart("cTrain", { type: "line", data: { labels: hist.map((_, i) => i + 1), datasets: [
+      { label: "objective", data: hist, borderColor: cssv("--faint"), borderWidth: 1, pointRadius: 0 },
+      { label: "best so far", data: bestA, borderColor: cssv("--accent"), borderWidth: 2.2, pointRadius: 0 }] },
+      options: { animation: false, maintainAspectRatio: false, plugins: { legend: { labels: { boxWidth: 10 } }, title: { display: live, text: "training live…" } },
+        scales: { x: { title: { display: true, text: "evaluation" }, ticks: { maxTicksLimit: 8 } }, y: { title: { display: true, text: "CVaR (normalised)" } } } } });
   }
-  function makeChart(id, cfg) {
-    chartDefaults();
-    if (state.charts[id]) state.charts[id].destroy();
-    state.charts[id] = new Chart(document.getElementById(id), cfg);
-    return state.charts[id];
+  function traceChart(q) {
+    const col = { greedy: cssv("--faint"), "2-opt": cssv("--warn"), QAOA: cssv("--good") };
+    chart("cTrain", { type: "line", data: { labels: q.trace.map((_, i) => i), datasets: [{ label: "route km", data: q.trace.map((t) => t.cost), stepped: true,
+      borderColor: cssv("--accent"), pointBackgroundColor: q.trace.map((t) => col[t.by]), pointRadius: 5 }] },
+      options: { animation: false, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { title: { display: true, text: "accepted move" } }, y: { title: { display: true, text: "km" } } } } });
   }
-  function redrawCharts() {
-    if (!window.Chart || !state.result) return;
-    const q = state.result.quantum;
-    renderConvergence(q); renderMeasurements(q); renderBench(state.result);
+  function solName(r, s) { return r.kind === "route" ? s.map((i) => r.stops[i].name).join(" → ") : s.map((i) => r.sites[i].name).join(", "); }
+  function shotsChart(r) {
+    const q = r.quantum, top = q.top_solutions.slice(0, 10);
+    chart("cShots", { type: "bar", data: { labels: top.map((_, i) => `#${i + 1}`), datasets: [
+      { label: "measured", data: top.map((t) => t.probability), backgroundColor: top.map((t) => t.optimal ? cssv("--good") : cssv("--accent")), borderRadius: 3 },
+      { type: "line", label: "random guess (one answer)", data: top.map(() => 1 / (q.encoding.valid_solutions || 1)), borderColor: cssv("--warn"), borderDash: [5, 4], pointRadius: 0, borderWidth: 1.5 }] },
+      options: { animation: false, maintainAspectRatio: false, plugins: { legend: { labels: { boxWidth: 10 } }, tooltip: { callbacks: { afterLabel: (c) => c.datasetIndex ? "" : solName(r, top[c.dataIndex].solution) } } },
+        scales: { y: { ticks: { callback: (v) => (v * 100).toFixed(0) + "%" } } } } });
+    const unit = r.kind === "route" ? "km" : "covered";
+    $("#shotTable").innerHTML = `<table class="t"><thead><tr><th>#</th><th>Answer</th><th>Shots</th><th>${unit}</th></tr></thead><tbody>` +
+      top.map((t, i) => `<tr class="${t.optimal ? "hl" : ""}"><td class="n">${i + 1}</td><td>${esc(solName(r, t.solution))}</td><td class="n">${pct(t.probability)}</td><td class="n">${r.kind === "route" ? fmt(t.objective) : pct(-t.objective / r.solution.total_weight)}</td></tr>`).join("") + "</tbody></table>";
   }
-  function convCfg(hist) {
-    let best = Infinity;
-    const bestArr = hist.map((v) => (best = Math.min(best, v)));
-    return {
-      type: "line",
-      data: { labels: hist.map((_, i) => i + 1), datasets: [
-        { label: "objective per evaluation", data: hist, borderColor: css("--accent-2"), borderWidth: 1, pointRadius: 0, tension: 0 },
-        { label: "best so far", data: bestArr, borderColor: css("--accent"), borderWidth: 2.5, pointRadius: 0 },
-      ] },
-      options: { animation: false, maintainAspectRatio: false, interaction: { mode: "index", intersect: false },
-        scales: { x: { title: { display: true, text: "circuit evaluation" }, ticks: { maxTicksLimit: 10 } },
-                  y: { title: { display: true, text: "CVaR / ⟨H⟩ (normalised)" } } } },
-    };
+  function windowsTable(q) {
+    return `<table class="t"><thead><tr><th>Sweep</th><th>Block</th><th>Qubits</th><th>Before</th><th>QAOA</th><th>Optimum</th><th></th></tr></thead><tbody>` +
+      q.windows.slice(0, 80).map((w) => `<tr class="${w.accepted ? "hl" : ""}"><td class="n">${w.sweep}</td><td class="n">${w.block}</td><td class="n">${w.qubits}</td><td class="n">${fmt(w.before)}</td><td class="n">${fmt(w.after)}</td><td class="n">${fmt(w.window_optimum)}</td><td>${w.accepted ? "improved" : w.qaoa_found_optimum ? "optimal" : ""}</td></tr>`).join("") + "</tbody></table>";
   }
-  let liveThrottle = 0;
-  function liveConvergence(hist) {
-    if (performance.now() - liveThrottle < 500 || !hist.length) return;
-    liveThrottle = performance.now();
-    makeChart("convChart", convCfg(hist));
+  function circuitPane(q) {
+    const L = q.circuit_stats.logical, C = q.circuit_stats.compiled, el = $("#circuitBody");
+    el.className = "";
+    el.innerHTML = `<div class="kpis">${kpi("Logical depth", L.depth, `${L.two_qubit_gates} two-qubit gates`)}${kpi("Compiled depth", C.depth, `${C.two_qubit_gates} two-qubit gates`)}${kpi("Cost layer", C.cost_gate, "cheaper exact form")}${kpi("Target", esc(q.backend), q.physical_qubits?.length ? `qubits ${q.physical_qubits.join(", ")}` : "rz · sx · x · cx")}</div>
+      <div class="row"><button class="btn sm" id="qasmDl" ${q.qasm3 ? "" : "disabled"}><svg class="i"><use href="#i-dl"/></svg>OpenQASM 3</button><button class="btn sm ghost" id="qasmCp" ${q.qasm3 ? "" : "disabled"}>Copy</button></div>
+      <pre class="diagram">${esc(q.diagram || "")}</pre>`;
+    $("#qasmDl").onclick = () => download("qaoa.qasm", q.qasm3, "text/plain");
+    $("#qasmCp").onclick = () => navigator.clipboard.writeText(q.qasm3).then(() => toast("Copied OpenQASM 3"));
   }
-  function renderConvergence(q) {
-    if (!q || q.solver !== "qaoa") { $("#convNote").textContent = q ? "Hybrid runs train many small circuits. See the Benchmark tab for the cost trace." : ""; return; }
-    makeChart("convChart", convCfg(q.convergence));
-    $("#convNote").innerHTML = `${q.convergence.length} evaluations over ${q.restarts.length} COBYLA starts (first start = linear-ramp schedule). ` +
-      `Optimal angles γ = [${q.parameters.gammas.map((x) => fmt(x, 3)).join(", ")}], β = [${q.parameters.betas.map((x) => fmt(x, 3)).join(", ")}].`;
-  }
-  function renderMeasurements(q) {
-    if (!q || q.solver !== "qaoa") { $("#measTable").innerHTML = q ? `<p class="muted">Per-window results are in the Benchmark tab.</p>` : ""; return; }
-    const names = state.result.locations.map((l) => l.name);
-    const tr = q.top_routes;
-    makeChart("measChart", {
-      type: "bar",
-      data: { labels: tr.map((r, i) => `#${i + 1} · ${fmt(r.cost_km, 1)} km`), datasets: [{
-        label: "measured probability", data: tr.map((r) => r.probability),
-        backgroundColor: tr.map((r) => r.optimal ? css("--good") : css("--accent")), borderRadius: 4 }, {
-        type: "line", label: "any one route, picked at random", data: tr.map(() => 1 / state.result.problem.valid_routes),
-        borderColor: css("--warn"), borderDash: [6, 4], pointRadius: 0, borderWidth: 2 }] },
-      options: { animation: false, maintainAspectRatio: false,
-        plugins: { tooltip: { callbacks: { afterLabel: (c) => c.datasetIndex ? "" : tr[c.dataIndex].route.map((i) => names[i]).join(" → ") } } },
-        scales: { y: { ticks: { callback: (v) => (v * 100).toFixed(0) + "%" } } } },
-    });
-    $("#measTable").innerHTML = `<div class="tbl-wrap"><table class="data"><thead><tr><th>Bitstring (q${q.num_qubits - 1}…q0)</th><th>P</th><th>Route</th><th>km</th></tr></thead><tbody>` +
-      q.top_measurements.slice(0, 10).map((m) => `<tr class="${m.optimal ? "hl" : ""}"><td class="mono">${m.bitstring}</td><td>${pct(m.probability)}</td>
-        <td>${m.route ? esc(m.route.map((i) => names[i]).join(" → ")) : '<span class="muted">invalid</span>'}</td><td>${fmt(m.cost_km)}</td></tr>`).join("") +
-      `</tbody></table></div>`;
-  }
-  function renderCircuit(q) {
-    if (!q || q.solver !== "qaoa") { $("#circuitStats").innerHTML = ""; $("#circuitDiagram").textContent = q ? "Hybrid mode builds a fresh small circuit per window." : "Run QAOA to see the circuit."; return; }
-    const L_ = q.circuit.logical, C = q.circuit.compiled;
-    $("#circuitStats").innerHTML = kpi("Qubits", q.num_qubits, `${C.active_qubits} active after layout`) +
-      kpi("Logical depth", L_.depth, `${L_.two_qubit_gates} two-qubit gates`) +
-      kpi("Compiled depth", C.depth, `${C.two_qubit_gates} two-qubit gates`) +
-      kpi("Target", esc(q.device.name), q.device.processor_qubits ? `${q.device.processor_qubits}-qubit processor` : "rz · sx · x · cx basis") +
-      kpi("Gate scaling", q.encoding.name, esc(q.encoding.gate_scaling));
-    $("#circuitDiagram").textContent = q.circuit.diagram ? `One QAOA layer (high-level gates):\n\n${q.circuit.diagram}` : "Diagram too large to display.";
-    const has = !!q.circuit.qasm3;
-    $("#qasmBtn").disabled = $("#copyQasmBtn").disabled = !has;
-    $("#qasmBtn").onclick = () => download("qaoa_route.qasm", q.circuit.qasm3, "text/plain");
-    $("#copyQasmBtn").onclick = () => navigator.clipboard.writeText(q.circuit.qasm3).then(() => toast("OpenQASM copied"));
-  }
-  function renderBench(res) {
-    const rows = [];
-    const label = { greedy: "Greedy nearest-neighbour", "2opt": "Greedy + 2-opt", exact: "Exact (Held-Karp DP)" };
-    for (const [k, b] of Object.entries(res.benchmark || {})) rows.push({ name: label[k] || k, km: b.cost_km, ms: b.runtime_ms });
-    if (res.quantum) rows.push({ name: res.quantum.solver === "qaoa" ? `QAOA (${res.quantum.device.name})` : `Hybrid Q-LNS (${res.quantum.device.name})`, km: res.solution.cost_km, ms: res.quantum.timing_ms.total, q: true });
-    const opt = res.solution.optimal_cost_km;
-    $("#benchTable").innerHTML = rows.length ? `<div class="tbl-wrap"><table class="data"><thead><tr><th>Method</th><th>Route km</th><th>Gap to optimum</th><th>Runtime</th></tr></thead><tbody>` +
-      rows.map((r) => `<tr class="${r.q ? "hl" : ""}"><td>${r.q ? "⚛ " : ""}${esc(r.name)}</td><td>${fmt(r.km)}</td><td>${opt ? (r.km <= opt + 1e-9 ? "optimal" : "+" + fmt((r.km / opt - 1) * 100, 1) + "%") : "–"}</td><td>${r.ms >= 1000 ? fmt(r.ms / 1000, 1) + " s" : fmt(r.ms, 1) + " ms"}</td></tr>`).join("") +
-      `</tbody></table></div><p class="muted xs">Quantum runtime includes the variational training loop on a classical simulator and circuit execution.</p>` : "";
-    const q = res.quantum;
-    if (q?.solver === "hybrid") {
-      $("#traceBox").hidden = false;
-      const colors = { greedy: css("--muted"), "2-opt": css("--warn"), QAOA: css("--good") };
-      makeChart("traceChart", {
-        type: "line",
-        data: { labels: q.trace.map((_, i) => i), datasets: [{ label: "route km", data: q.trace.map((t) => t.cost_km), stepped: true,
-          borderColor: css("--accent"), pointBackgroundColor: q.trace.map((t) => colors[t.by]), pointRadius: 5 }] },
-        options: { animation: false, maintainAspectRatio: false, plugins: { tooltip: { callbacks: { afterLabel: (c) => "move: " + q.trace[c.dataIndex].by } } },
-          scales: { x: { title: { display: true, text: "accepted move" } }, y: { title: { display: true, text: "km" } } } },
-      });
-      $("#windowTable").innerHTML = `<div class="tbl-wrap"><table class="data"><thead><tr><th>Sweep</th><th>Block</th><th>Qubits</th><th>Before</th><th>QAOA</th><th>Window optimum</th><th>P(opt)</th><th></th></tr></thead><tbody>` +
-        q.windows.map((w) => `<tr class="${w.accepted ? "hl" : ""}"><td>${w.sweep}</td><td>${w.block_size}</td><td>${w.qubits}</td><td>${fmt(w.before_km)}</td><td>${fmt(w.after_km)}</td><td>${fmt(w.window_optimum_km)}</td><td>${pct(w.optimal_rate, 0)}</td><td>${w.accepted ? "✓ improved" : (w.qaoa_found_optimum ? "already optimal" : "")}</td></tr>`).join("") +
-        `</tbody></table></div>`;
-    } else { $("#traceBox").hidden = true; $("#windowTable").innerHTML = ""; }
+  function comparePane(r) {
+    const el = $("#compareBody"); el.className = "";
+    const rows = []; const b = r.baselines || {};
+    if (r.kind === "route") {
+      const opt = r.solution.optimal_km;
+      const names = { greedy: "Greedy nearest neighbour", "2opt": "Greedy + 2-opt", exact: "Exact (Held-Karp)" };
+      for (const [k, v] of Object.entries(b)) rows.push([names[k] || k, v.cost, v.runtime_ms]);
+      if (r.quantum) rows.push([r.quantum.type === "qaoa" ? `QAOA · ${r.quantum.backend}` : "Q-LNS hybrid", r.solution.km, r.quantum.timing_ms?.total, true]);
+      el.innerHTML = `<table class="t"><thead><tr><th>Method</th><th>km</th><th>vs optimum</th><th>time</th></tr></thead><tbody>` + rows.map(([n, v, ms, hl]) =>
+        `<tr class="${hl ? "hl" : ""}"><td>${esc(n)}</td><td class="n">${fmt(v)}</td><td class="n">${opt ? (v <= opt + 1e-9 ? "optimal" : "+" + fmt((v / opt - 1) * 100, 1) + "%") : "–"}</td><td class="n">${ms >= 1000 ? fmt(ms / 1000, 1) + " s" : fmt(ms, 1) + " ms"}</td></tr>`).join("") + "</tbody></table>";
+    } else {
+      const names = { greedy: "Greedy max-coverage", exact: "Exhaustive search" };
+      for (const [k, v] of Object.entries(b)) rows.push([names[k] || k, v.coverage, v.runtime_ms]);
+      if (r.quantum) rows.push([`QAOA · ${r.quantum.backend}`, r.solution.coverage, r.quantum.timing_ms?.total, true]);
+      el.innerHTML = `<table class="t"><thead><tr><th>Method</th><th>coverage</th><th>time</th></tr></thead><tbody>` + rows.map(([n, v, ms, hl]) =>
+        `<tr class="${hl ? "hl" : ""}"><td>${esc(n)}</td><td class="n">${pct(v)}</td><td class="n">${ms >= 1000 ? fmt(ms / 1000, 1) + " s" : fmt(ms, 1) + " ms"}</td></tr>`).join("") + "</tbody></table>";
+    }
+    el.insertAdjacentHTML("beforeend", `<p class="hint" style="margin-top:10px">Quantum time includes training on a classical simulator and circuit execution.</p>`);
   }
 
-  // landscape heatmap
-  $("#landscapeBtn").onclick = async () => {
-    if (state.stops.length < 3) return toast("Add at least 3 stops");
-    if (!state.health) return toast("Landscape needs the backend");
-    $("#landscapeBtn").disabled = true; $("#landscapeBtn").textContent = "Scanning…";
-    try {
-      const body = request(null); body.resolution = 48;
-      const j = await fetchJSON(`${API}/api/landscape`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, 60000);
-      drawHeat(j);
-    } catch (e) { toast("Landscape failed: " + e.message); }
-    finally { $("#landscapeBtn").disabled = false; $("#landscapeBtn").textContent = "Scan landscape"; }
+  // landscape
+  $("#scanBtn").onclick = async () => {
+    if (!S.health) return toast("Needs the backend");
+    let body;
+    if (S.mode === "route") { if (S.stops.length < 4) return toast("Add at least 4 stops"); body = { kind: "route", stops: S.stops, round_trip: $("#roundTrip").checked, transport: tp() }; }
+    else { if (S.sites.length < 3) return toast("Load coverage data first"); body = { kind: "place", sites: S.sites, demand: S.demand, k: +$("#k").value, radius_min: +$("#radius").value, transport: tp() }; }
+    body.resolution = 48; $("#scanBtn").disabled = true; $("#scanBtn").textContent = "Scanning…";
+    try { drawHeat(await post("/api/landscape", body, 90000)); } catch (e) { toast("Landscape: " + e.message); }
+    finally { $("#scanBtn").disabled = false; $("#scanBtn").textContent = "Scan landscape"; }
   };
   function drawHeat(j) {
-    const cv = $("#heatmap"), ctx = cv.getContext("2d");
-    const W = cv.width, H = cv.height, pad = { l: 44, b: 34, t: 10, r: 12 };
-    const vals = j.values, ny = vals.length, nx = vals[0].length;
-    const flat = vals.flat(), lo = Math.min(...flat), hi = Math.max(...flat);
-    ctx.fillStyle = css("--surface"); ctx.fillRect(0, 0, W, H);
-    const cw = (W - pad.l - pad.r) / nx, ch = (H - pad.t - pad.b) / ny;
+    const cv = $("#heat"); cv.hidden = false; const ctx = cv.getContext("2d"), W = cv.width, H = cv.height, P = { l: 34, b: 26, t: 8, r: 8 };
+    const v = j.values, ny = v.length, nx = v[0].length, flat = v.flat(), lo = Math.min(...flat), hi = Math.max(...flat);
+    ctx.fillStyle = cssv("--panel-solid"); ctx.fillRect(0, 0, W, H);
+    const cw = (W - P.l - P.r) / nx, ch = (H - P.t - P.b) / ny;
     for (let i = 0; i < ny; i++) for (let k = 0; k < nx; k++) {
-      const t = (vals[i][k] - lo) / (hi - lo || 1);
-      // dark violet (good) -> cyan -> pale (bad)
-      const r = Math.round(30 + 200 * t), g = Math.round(20 + 210 * t ** 0.8), b = Math.round(90 + 150 * (1 - Math.abs(t - .4)));
-      ctx.fillStyle = `rgb(${r},${g},${b})`;
-      ctx.fillRect(pad.l + k * cw, H - pad.b - (i + 1) * ch, cw + 0.5, ch + 0.5);
+      const t = (v[i][k] - lo) / (hi - lo || 1);
+      ctx.fillStyle = `hsl(${215 - 30 * t}, ${70 - 20 * t}%, ${12 + 70 * t}%)`;
+      ctx.fillRect(P.l + k * cw, H - P.b - (i + 1) * ch, cw + .6, ch + .6);
     }
-    const gx = (g) => pad.l + (g / j.gammas.at(-1)) * (W - pad.l - pad.r);
-    const by = (b) => H - pad.b - (b / j.betas.at(-1)) * (H - pad.t - pad.b);
-    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(gx(j.min.gamma), by(j.min.beta), 6, 0, 7); ctx.stroke();
-    ctx.fillStyle = css("--muted"); ctx.font = "12px Inter, sans-serif";
-    ctx.fillText("γ →", W - pad.r - 26, H - 10); ctx.fillText("0", pad.l, H - 18);
-    ctx.fillText(j.gammas.at(-1).toFixed(2), W - pad.r - 30, H - 18);
-    ctx.save(); ctx.translate(14, H / 2); ctx.rotate(-Math.PI / 2); ctx.fillText("β →", 0, 0); ctx.restore();
-    ctx.fillText(j.betas.at(-1).toFixed(2), 4, pad.t + 10);
-    ctx.fillText(`min ⟨H⟩ = ${j.min.value.toFixed(3)} at γ=${j.min.gamma.toFixed(2)}, β=${j.min.beta.toFixed(2)} · ${j.encoding.num_qubits} qubits`, pad.l + 4, pad.t + 14);
+    const x = P.l + (j.min.gamma / j.gammas.at(-1)) * (W - P.l - P.r), y = H - P.b - (j.min.beta / j.betas.at(-1)) * (H - P.t - P.b);
+    ctx.strokeStyle = cssv("--good"); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.stroke();
+    ctx.fillStyle = cssv("--muted"); ctx.font = "10px JetBrains Mono, monospace";
+    ctx.fillText("γ →", W - 30, H - 8); ctx.fillText("0", P.l, H - 10);
+    ctx.save(); ctx.translate(12, H / 2); ctx.rotate(-Math.PI / 2); ctx.fillText("β →", 0, 0); ctx.restore();
+    $("#heatNote").textContent = `${j.qubits} qubits · minimum ⟨H⟩ = ${j.min.value.toFixed(3)} at γ = ${j.min.gamma.toFixed(3)}, β = ${j.min.beta.toFixed(3)} (circled).`;
   }
 
-  // ------------------------------------------------------------------ tabs
-  $$(".tab").forEach((t) => t.onclick = () => {
-    $$(".tab").forEach((x) => x.classList.toggle("active", x === t));
-    $$(".pane").forEach((p) => p.classList.toggle("active", p.id === "pane-" + t.dataset.tab));
-    Object.values(state.charts).forEach((c) => c.resize());
-  });
-
-  function resetLab(keepEmpty = false) {
-    $("#kpis").hidden = true; $("#overviewNotes").innerHTML = ""; $("#overviewEmpty").hidden = keepEmpty;
-    Object.values(state.charts).forEach((c) => c.destroy()); state.charts = {};
-    ["#measTable", "#benchTable", "#windowTable", "#circuitStats"].forEach((s) => ($(s).innerHTML = ""));
-    $("#circuitDiagram").textContent = "Run QAOA to see the circuit."; $("#convNote").textContent = "";
-    $("#traceBox").hidden = true;
-  }
-  function clearRoute() {
-    stopNav();
-    if (state.routeLine) { map.removeLayer(state.routeLine); state.routeLine = null; }
-    $("#routeCard").hidden = true; state.result = null;
-  }
-
-  // ------------------------------------------------------------------ navigation sim + tracking
-  function stopNav() {
-    if (state.navTimer) cancelAnimationFrame(state.navTimer);
-    state.navTimer = null;
-    if (state.vehicle) { map.removeLayer(state.vehicle); state.vehicle = null; }
-    $("#navBtn").textContent = "▶ Simulate drive";
-  }
-  $("#navBtn").onclick = () => {
-    if (state.navTimer) return stopNav();
-    const c = state.routeCoords; if (c.length < 2) return;
-    const seg = [0]; for (let i = 1; i < c.length; i++) seg.push(seg[i - 1] + haversine({ lat: c[i - 1][0], lng: c[i - 1][1] }, { lat: c[i][0], lng: c[i][1] }));
-    const total = seg.at(-1), dur = Math.min(30000, 6000 + total * 400);
-    const icon = { driving: "🚗", cycling: "🚲", walking: "🚶" }[document.querySelector('input[name="transport"]:checked').value];
-    state.vehicle = L.marker(c[0], { icon: L.divIcon({ className: "vehicle", html: icon, iconSize: [24, 24], iconAnchor: [12, 12] }) }).addTo(map);
-    $("#navBtn").textContent = "■ Stop";
-    const t0 = performance.now();
+  // ================================================================ replay
+  function stopAnim() { if (S.anim) cancelAnimationFrame(S.anim); S.anim = null; setSource("vehicle", []); }
+  $("#driveBtn").onclick = () => {
+    if (S.anim) return stopAnim();
+    const c = S.routeCoords; if (c.length < 2) return;
+    const seg = [0]; for (let i = 1; i < c.length; i++) seg.push(seg[i - 1] + hav({ lat: c[i - 1][1], lng: c[i - 1][0] }, { lat: c[i][1], lng: c[i][0] }));
+    const total = seg.at(-1), dur = Math.min(25000, 5000 + total * 350), t0 = performance.now();
     const step = (now) => {
-      const d = Math.min(1, (now - t0) / dur) * total;
-      let i = seg.findIndex((s) => s >= d); if (i <= 0) i = 1;
+      const d = Math.min(1, (now - t0) / dur) * total; let i = seg.findIndex((s) => s >= d); if (i <= 0) i = 1;
       const f = (d - seg[i - 1]) / ((seg[i] - seg[i - 1]) || 1);
-      state.vehicle.setLatLng([c[i - 1][0] + (c[i][0] - c[i - 1][0]) * f, c[i - 1][1] + (c[i][1] - c[i - 1][1]) * f]);
-      if (d < total) state.navTimer = requestAnimationFrame(step); else { state.navTimer = null; $("#navBtn").textContent = "↻ Replay"; }
+      setSource("vehicle", [point([c[i - 1][0] + (c[i][0] - c[i - 1][0]) * f, c[i - 1][1] + (c[i][1] - c[i - 1][1]) * f])]);
+      S.anim = d < total ? requestAnimationFrame(step) : null;
     };
-    state.navTimer = requestAnimationFrame(step);
+    S.anim = requestAnimationFrame(step);
   };
-  $("#trackBtn").onclick = () => {
-    if (state.watchId !== null) {
-      navigator.geolocation.clearWatch(state.watchId); state.watchId = null;
-      if (state.meMarker) { map.removeLayer(state.meMarker); state.meMarker = null; }
-      $("#trackBtn").textContent = "⌖ Live tracking"; return;
+
+  // ================================================================ processor view
+  async function openChip() {
+    const name = $("#chipSelect").value; if (!name || !S.health) { $("#chipStats").textContent = "Backend offline."; return; }
+    try { S.chip = await getJSON(`${API}/api/chips/${name}`, {}, 30000); drawChip(); } catch (e) { toast("Processor data: " + e.message); }
+  }
+  $("#chipSelect").onchange = openChip;
+  $$("#chipMetric button").forEach((b) => b.onclick = () => { $$("#chipMetric button").forEach((x) => x.classList.toggle("on", x === b)); S.chipMetric = b.dataset.metric; drawChip(); });
+  function ramp(t) { return `hsl(${150 - 150 * t}, 70%, ${dark() ? 52 : 42}%)`; } // green (good) -> red (bad)
+  function drawChip() {
+    const c = S.chip; if (!c) return;
+    const m = S.chipMetric, vals = c.qubits.map((q) => q[m]).filter((v) => v !== null && v !== undefined);
+    const lo = Math.min(...vals), hi = Math.max(...vals), worseHigh = m === "readout_error";
+    const norm = (v) => { if (v === null || v === undefined) return 0.5; const t = (v - lo) / (hi - lo || 1); return worseHigh ? t : 1 - t; };
+    const used = new Set(S.physical[c.name] || []);
+    const W = Math.max(...c.qubits.map((q) => q.x)) + 1, H = Math.max(...c.qubits.map((q) => q.y)) + 1;
+    const pos = Object.fromEntries(c.qubits.map((q) => [q.id, q]));
+    const ev = c.edges.map((e) => e.error).filter((x) => x !== null), elo = Math.min(...ev), ehi = Math.max(...ev);
+    let s = "";
+    for (const e of c.edges) {
+      const a = pos[e.a], b = pos[e.b], t = e.error === null ? .5 : Math.min(1, (e.error - elo) / ((ehi - elo) || 1) * 2);
+      s += `<line class="edge" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${ramp(t)}" stroke-opacity="${used.has(e.a) && used.has(e.b) ? 1 : .55}"><title>${c.two_qubit_gate} ${e.a}–${e.b}: error ${e.error !== null ? (e.error * 100).toFixed(2) + "%" : "n/a"}</title></line>`;
     }
-    if (!navigator.geolocation) return toast("Geolocation not supported");
-    state.watchId = navigator.geolocation.watchPosition((p) => {
-      const ll = [p.coords.latitude, p.coords.longitude];
-      if (!state.meMarker) { state.meMarker = L.marker(ll, { icon: L.divIcon({ className: "", html: '<div class="me-dot"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }) }).addTo(map); map.panTo(ll); }
-      else state.meMarker.setLatLng(ll);
-    }, (e) => toast("Tracking error: " + e.message), { enableHighAccuracy: true });
-    $("#trackBtn").textContent = "⌖ Stop tracking";
-  };
-  $("#shareBtn").onclick = () => {
-    const r = state.result; if (!r) return;
-    const pts = r.solution.route.map((i) => r.locations[i]);
-    const ll = (s) => `${s.lat.toFixed(6)},${s.lng.toFixed(6)}`;
-    const mode = { driving: "driving", cycling: "bicycling", walking: "walking" }[document.querySelector('input[name="transport"]:checked').value];
-    const url = `https://www.google.com/maps/dir/?api=1&travelmode=${mode}&origin=${ll(pts[0])}&destination=${ll(pts.at(-1))}` +
-      (pts.length > 2 ? `&waypoints=${pts.slice(1, -1).slice(0, 9).map(ll).join("|")}` : "");
-    window.open(url, "_blank", "noopener");
-  };
-  function download(name, text, type) {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    for (const q of c.qubits) s += `<circle class="q${used.has(q.id) ? " used" : ""}" data-q="${q.id}" cx="${q.x}" cy="${q.y}" r=".36" fill="${ramp(norm(q[m]))}"/><text x="${q.x}" y="${q.y}">${q.id}</text>`;
+    const svg = $("#chipSvg"); svg.setAttribute("viewBox", `-0.8 -0.8 ${W + 0.6} ${H + 0.6}`); svg.innerHTML = s;
+    const unit = m === "readout_error" ? (v) => (v * 100).toFixed(2) + "%" : (v) => v.toFixed(0) + " µs";
+    $("#legLo").textContent = worseHigh ? unit(lo) : unit(hi); $("#legHi").textContent = worseHigh ? unit(hi) : unit(lo);
+    $("#legRamp").style.background = `linear-gradient(90deg, ${ramp(0)}, ${ramp(.5)}, ${ramp(1)})`;
+    $("#chipTitle").textContent = `${c.name} · ${c.num_qubits} qubits`;
+    $("#chipLead").innerHTML = `${c.fake ? "Calibration snapshot shipped with <code>qiskit-ibm-runtime</code>" : "Latest IBM calibration"}${c.calibrated ? `, taken <b>${esc(c.calibrated.slice(0, 10))}</b>` : ""}. Native gates: <code>${esc(c.basis_gates.join(", "))}</code>. ${used.size ? `Outlined: the <b>${used.size}</b> qubits your last run used.` : "Run something on this processor's noise model to see which qubits it uses."}`;
+    const st = (k, v) => `<div class="stat"><span>${k}</span><span>${v}</span></div>`;
+    $("#chipStats").innerHTML = `<div class="label" style="margin-bottom:6px">Medians</div>` +
+      st(`${c.two_qubit_gate.toUpperCase()} error`, pct(c.median.two_qubit_error, 2)) + st("Readout error", pct(c.median.readout_error, 2)) + st("T1", fmt(c.median.t1_us, 0) + " µs") +
+      st("Couplers", c.edges.length) + (used.size ? `<div class="label" style="margin:14px 0 6px">Your circuit</div>` +
+        st("Physical qubits", [...used].join(", ")) + st("Mean readout error", pct([...used].reduce((a, q) => a + (pos[q].readout_error || 0), 0) / used.size, 2)) : "") +
+      `<p class="hint" style="margin-top:12px">Hover a qubit or coupler for its values. The compiler places circuits on well-calibrated qubits, which is why your qubits are usually green.</p>`;
+    svg.onmousemove = (e) => {
+      const t = e.target.closest("circle"); const tip = $("#tip");
+      if (!t) { tip.hidden = true; return; }
+      const q = pos[+t.dataset.q];
+      tip.innerHTML = `qubit ${q.id}<br>T1 ${fmt(q.t1_us, 0)} µs · T2 ${fmt(q.t2_us, 0)} µs<br>readout error ${pct(q.readout_error, 2)}`;
+      tip.hidden = false; tip.style.left = e.clientX + 14 + "px"; tip.style.top = e.clientY + 14 + "px";
+    };
+    svg.onmouseleave = () => { $("#tip").hidden = true; };
   }
 
-  // ------------------------------------------------------------------ boot
-  renderStops();
-  checkHealth();
-  setInterval(() => { if (!state.polling) checkHealth(); }, 30000);
+  // ================================================================ ledger
+  let ledgerRows = [];
+  async function loadLedger() {
+    try { ledgerRows = (await getJSON(`${API}/api/ledger`, {}, 10000)).runs; renderLedger(); }
+    catch { $("#ledgerBody").textContent = "Backend offline."; }
+  }
+  function renderLedger() {
+    const rows = $("#hwOnly").checked ? ledgerRows.filter((r) => r.device_kind === "ibm") : ledgerRows;
+    $("#ledgerBody").innerHTML = rows.length ? `<table class="t"><thead><tr><th>Time (UTC)</th><th>Problem</th><th>Backend</th><th>Qubits</th><th>Result</th><th>Optimal shots</th><th>Amplif.</th><th>2q gates</th><th>Check</th><th>IBM job</th></tr></thead><tbody>` +
+      rows.map((r) => `<tr class="${r.device_kind === "ibm" ? "hl" : ""}"><td class="n">${esc(r.time.replace("T", " ").slice(0, 19))}</td><td>${esc(r.kind)} · ${esc(r.size)} · ${esc(r.mode)}</td><td>${esc(r.backend)}</td><td class="n">${r.qubits ?? "–"}</td>
+        <td class="n">${r.unit === "km" ? fmt(r.value) + " km" : pct(r.value)}${r.optimal ? " ✓" : ""}</td><td class="n">${r.optimal_rate !== undefined ? pct(r.optimal_rate) : "–"}</td><td class="n">${r.amplification !== undefined ? fmt(r.amplification, 1) + "×" : "–"}</td>
+        <td class="n">${r.two_qubit_gates ?? "–"}</td><td>${r.execution_check === undefined ? "–" : r.execution_check ? "pass" : "noise"}</td><td class="n">${esc(r.ibm_job_id || "–")}</td></tr>`).join("") + "</tbody></table>"
+      : `<p class="muted">No runs yet${$("#hwOnly").checked ? " on real hardware" : ""}.</p>`;
+  }
+  $("#hwOnly").onchange = renderLedger;
+  $("#ledgerCsv").onclick = () => {
+    const cols = ["time", "kind", "size", "mode", "device_kind", "backend", "qubits", "value", "unit", "optimal", "optimal_rate", "amplification", "two_qubit_gates", "execution_check", "ibm_job_id", "qroute"];
+    download("quantum-maps-ledger.csv", [cols.join(","), ...ledgerRows.map((r) => cols.map((c) => JSON.stringify(r[c] ?? "")).join(","))].join("\n"), "text/csv");
+  };
+
+  // ================================================================ boot
+  setMode("route");
+  S.stops = ROUTES.hyd.stops.map(([name, lat, lng]) => ({ name, lat, lng })); renderStops();
+  map.once("load", () => fitTo(S.stops));
+  health(); setInterval(() => { if (!S.busy) health(); }, 30000);
 })();

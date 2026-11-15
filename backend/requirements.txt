@@ -1,9 +1,7 @@
-# Quantum stack (Qiskit 2.x, SamplerV2 primitives)
-qiskit>=2.1,<3
+# The app imports qroute straight from ../qroute/src, so its dependencies are listed here.
+qiskit>=2.0,<3
 qiskit-aer>=0.17
 qiskit-ibm-runtime>=0.40   # IBM device noise models + real IBM Quantum hardware
-
-# Numerics
 numpy>=1.26
 scipy>=1.11
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Callable, Optional
 
 import numpy as np
@@ -44,11 +44,21 @@ class QAOAResult:
     backend: Optional[str] = None
     job_id: Optional[str] = None
     timing_ms: dict = field(default_factory=dict)
+    physical_qubits: list = field(default_factory=list)   # device qubits used, by logical index
+    isa_circuit: object = field(default=None, repr=False, compare=False)  # compiled circuit
 
     def to_dict(self) -> dict:
-        d = asdict(self)
+        """JSON-friendly dict (the compiled circuit is omitted; see ``qasm()``)."""
+        d = {f.name: getattr(self, f.name) for f in fields(self) if f.name != "isa_circuit"}
         d["counts"] = {int(k): int(v) for k, v in self.counts.items()}
         return d
+
+    def qasm(self) -> Optional[str]:
+        """The executed circuit as OpenQASM 3."""
+        if self.isa_circuit is None:
+            return None
+        from qiskit import qasm3
+        return qasm3.dumps(self.isa_circuit)
 
 
 def _isa_pass_manager(sampler, seed=None):
@@ -64,6 +74,17 @@ def _isa_pass_manager(sampler, seed=None):
                                             seed_transpiler=seed), backend
     return generate_preset_pass_manager(optimization_level=2, basis_gates=["rz", "sx", "x", "cx"],
                                         seed_transpiler=seed), None
+
+
+def _physical_qubits(isa, n: int) -> list:
+    """Device qubit used for each logical qubit (empty if no layout)."""
+    layout = getattr(isa, "layout", None)
+    if layout is None:
+        return []
+    try:
+        return [int(q) for q in layout.final_index_layout()[:n]]
+    except Exception:
+        return []
 
 
 def circuit_stats(circ) -> dict:
@@ -307,6 +328,8 @@ class QAOASolver:
                            for s, c in top],
             backend=getattr(backend, "name", None) or "aer_simulator",
             job_id=job_id,
+            physical_qubits=_physical_qubits(isa, enc.num_qubits),
+            isa_circuit=isa,
             timing_ms={"train": (t_train - t0) * 1e3, "execute": (t_run - t_train) * 1e3,
                        "total": (time.perf_counter() - t0) * 1e3},
         )

@@ -193,3 +193,14 @@ def test_auto_cost_gate_never_worse_than_pauli():
     auto = QAOASolver(restarts=1, maxiter=40).solve(p)
     pauli = QAOASolver(restarts=1, maxiter=40, cost_gate="pauli").solve(p)
     assert auto.circuit_stats["compiled"]["two_qubit_gates"] <= pauli.circuit_stats["compiled"]["two_qubit_gates"]
+
+
+def test_result_exposes_qasm_and_layout():
+    pytest.importorskip("qiskit_ibm_runtime")
+    from qiskit_ibm_runtime import SamplerV2
+    from qiskit_ibm_runtime.fake_provider import FakeManilaV2
+    r = QAOASolver(reps=1, restarts=1, maxiter=30).solve(routing(5, 1), sampler=SamplerV2(mode=FakeManilaV2()))
+    assert "OPENQASM 3" in r.qasm()
+    assert len(r.physical_qubits) == r.encoding["num_qubits"]
+    assert len(set(r.physical_qubits)) == len(r.physical_qubits)
+    assert "isa_circuit" not in r.to_dict()

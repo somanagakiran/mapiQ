@@ -1,208 +1,264 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Quantum Maps Pro</title>
-  <meta name="description" content="Route optimisation with QAOA on Qiskit: ideal simulation, IBM device noise models and real IBM Quantum hardware, benchmarked against exact classical solvers.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='5' fill='%237c5cff'/%3E%3Cellipse cx='16' cy='16' rx='14' ry='5' fill='none' stroke='%2322d3ee' stroke-width='2'/%3E%3Cellipse cx='16' cy='16' rx='14' ry='5' fill='none' stroke='%2322d3ee' stroke-width='2' transform='rotate(60 16 16)'/%3E%3Cellipse cx='16' cy='16' rx='14' ry='5' fill='none' stroke='%2322d3ee' stroke-width='2' transform='rotate(120 16 16)'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
-  <link rel="stylesheet" href="styles.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quantum Maps Pro</title>
+<meta name="description" content="Route planning and ambulance placement solved with QAOA on Qiskit, run on simulators, IBM device noise models and real IBM Quantum processors, and graded against exact classical solvers.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='26' height='26' rx='6' fill='%230b0f1a'/%3E%3Cpath d='M9 22 L14 12 L19 18 L23 9' stroke='%235ea2ff' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='23' cy='9' r='2.6' fill='%2334d399'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<header class="topbar">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5" cy="18" r="2"/><circle cx="19" cy="6" r="2"/><path d="M7 18h7a3 3 0 0 0 0-6H10a3 3 0 0 1 0-6h7"/></symbol>
+  <symbol id="i-cover" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-ledger" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 9h8M8 13h8M8 17h5"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5M8 7h7"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></symbol>
+  <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 10 6 6 6-6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></symbol>
+  <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/></symbol>
+  <symbol id="i-osm" viewBox="0 0 24 24"><path d="M4 20 10 4l4 10 2-4 4 10z"/></symbol>
+</svg>
+
+<header class="bar">
   <div class="brand">
-    <svg viewBox="0 0 32 32" class="logo" aria-hidden="true"><circle cx="16" cy="16" r="4.5"/><ellipse cx="16" cy="16" rx="14" ry="5"/><ellipse cx="16" cy="16" rx="14" ry="5" transform="rotate(60 16 16)"/><ellipse cx="16" cy="16" rx="14" ry="5" transform="rotate(120 16 16)"/></svg>
-    <div>
-      <h1>Quantum Maps Pro</h1>
-      <p class="tag">QAOA route optimisation · Qiskit 2</p>
-    </div>
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="6" fill="none" stroke="var(--line-strong)"/><path d="M8 23 L14 11 L19 18 L24 8" stroke="var(--accent)" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="8" r="2.6" fill="var(--good)"/><circle cx="8" cy="23" r="2" fill="var(--text)"/></svg>
+    <span class="word">Quantum Maps</span><span class="ver" id="ver">v4</span>
   </div>
-  <div class="top-actions">
-    <span id="backendPill" class="pill pill-wait" title="Backend status">connecting…</span>
-    <button id="themeBtn" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
-    <button id="settingsBtn" class="icon-btn" title="Settings" aria-label="Settings">⚙</button>
+  <div class="seg" role="tablist" aria-label="Problem">
+    <button class="on" data-mode="route"><svg class="i"><use href="#i-route"/></svg>Route</button>
+    <button data-mode="place"><svg class="i"><use href="#i-cover"/></svg>Coverage</button>
   </div>
+  <nav class="views" aria-label="Views">
+    <button class="on" data-view="map"><svg class="i"><use href="#i-map"/></svg><span>Map</span></button>
+    <button data-view="chip"><svg class="i"><use href="#i-chip"/></svg><span>Processor</span></button>
+    <button data-view="ledger"><svg class="i"><use href="#i-ledger"/></svg><span>Ledger</span></button>
+    <button data-view="method"><svg class="i"><use href="#i-book"/></svg><span>Method</span></button>
+  </nav>
+  <div class="spacer"></div>
+  <div class="status" id="status"><i class="dot" id="statusDot"></i><span id="statusText">connecting</span></div>
+  <button class="icon-btn" id="themeBtn" title="Theme" aria-label="Toggle theme"><svg class="i"><use href="#i-moon"/></svg></button>
+  <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings"><svg class="i"><use href="#i-gear"/></svg></button>
 </header>
 
-<main class="layout">
-  <!-- ============================== control panel -->
-  <aside class="panel" id="panel">
-    <section class="card">
-      <h2>Stops <span class="muted" id="stopCount">0</span></h2>
-      <div class="search">
-        <input id="searchInput" type="search" placeholder="Search a place or click the map…" autocomplete="off" aria-label="Search places">
-        <div id="searchResults" class="dropdown" role="listbox"></div>
-      </div>
-      <ol id="stopList" class="stops"></ol>
-      <div class="row wrap gap-s">
-        <button class="btn ghost sm" id="locateBtn">◎ My location</button>
-        <select id="presetSelect" class="sm" aria-label="Demo scenarios">
-          <option value="">Demo scenarios…</option>
-        </select>
-        <button class="btn ghost sm" id="clearBtn">Clear</button>
-      </div>
-      <div class="row wrap gap-s nearby">
-        <span class="muted xs">Add nearby:</span>
-        <button class="chip" data-nearby="cafe">☕ Cafés</button>
-        <button class="chip" data-nearby="fuel">⛽ Fuel</button>
-        <button class="chip" data-nearby="hospital">✚ Hospitals</button>
-        <button class="chip" data-nearby="parcel_locker">📦 Lockers</button>
-      </div>
-    </section>
+<div id="map" role="region" aria-label="Map"></div>
+<div class="mapbar">
+  <button class="btn sm" id="tiltBtn" title="Toggle 3D"><svg class="i"><use href="#i-cube"/></svg>3D</button>
+  <button class="btn sm" id="driveBtn" disabled><svg class="i"><use href="#i-play"/></svg>Replay route</button>
+</div>
 
-    <section class="card">
-      <h2>Trip</h2>
-      <div class="seg" role="radiogroup" aria-label="Transport">
-        <input type="radio" name="transport" id="tDrive" value="driving" checked><label for="tDrive">🚗 Drive</label>
-        <input type="radio" name="transport" id="tBike" value="cycling"><label for="tBike">🚲 Cycle</label>
-        <input type="radio" name="transport" id="tWalk" value="walking"><label for="tWalk">🚶 Walk</label>
+<!-- =========================================================== mission panel -->
+<aside class="panel left" aria-label="Mission setup">
+  <div class="scroll">
+    <!-- route mode -->
+    <div data-for="route">
+      <div class="sec">
+        <div class="label">Stops <span class="num" id="stopCount">0 / 30</span></div>
+        <div class="search">
+          <svg class="i"><use href="#i-search"/></svg>
+          <input id="search" type="search" placeholder="Search a place, or click the map" autocomplete="off" aria-label="Search places">
+          <div class="dropdown" id="searchList" hidden></div>
+        </div>
+        <ol class="list" id="stopList"></ol>
+        <div class="row wrap">
+          <select id="routePreset" class="grow" aria-label="Example trips"><option value="">Example trips</option></select>
+          <button class="btn sm ghost" id="locateBtn" title="Use my location"><svg class="i"><use href="#i-locate"/></svg></button>
+          <button class="btn sm ghost" id="clearStops">Clear</button>
+        </div>
       </div>
-      <label class="switch"><input type="checkbox" id="roundTrip"><span></span>Return to start (round trip)</label>
-      <label class="switch"><input type="checkbox" id="roadDist" checked><span></span>Real road distances (OSRM)</label>
-      <label class="switch"><input type="checkbox" id="traffic"><span></span>Traffic-adjusted times</label>
-    </section>
+      <div class="sec">
+        <div class="label">Trip</div>
+        <div class="tri" role="radiogroup" aria-label="Transport">
+          <input type="radio" name="tp" id="tp1" value="driving" checked><label for="tp1">Drive</label>
+          <input type="radio" name="tp" id="tp2" value="cycling"><label for="tp2">Cycle</label>
+          <input type="radio" name="tp" id="tp3" value="walking"><label for="tp3">Walk</label>
+        </div>
+        <label class="toggle"><input type="checkbox" id="roundTrip"><i></i>Return to start</label>
+        <label class="toggle"><input type="checkbox" id="roads" checked><i></i>Road-network distances (OSRM)</label>
+      </div>
+    </div>
 
-    <section class="card">
-      <h2>Quantum engine</h2>
-      <label class="field">Solver
+    <!-- coverage mode -->
+    <div data-for="place" hidden>
+      <div class="sec">
+        <div class="label">Coverage area</div>
+        <select id="placePreset" aria-label="City"><option value="">Choose a city…</option></select>
+        <button class="btn" id="loadOsm"><svg class="i"><use href="#i-osm"/></svg>Load real data for this map view</button>
+        <p class="hint" id="placeHint">Candidate sites are <b>hospitals, clinics and fire stations</b> from OpenStreetMap. Demand points are OSM <b>neighbourhoods, suburbs and villages</b>, weighted by their population tag where OSM has one.</p>
+      </div>
+      <div class="sec">
+        <div class="label">Candidate sites <span class="num" id="siteCount">0</span></div>
+        <ol class="list" id="siteList"></ol>
+        <div class="label">Demand points <span class="num" id="demandCount">0</span></div>
+      </div>
+      <div class="sec">
+        <div class="label">Plan</div>
+        <div class="grid2">
+          <label class="field">Stations to open (k)<input id="k" type="number" min="1" max="6" value="3"></label>
+          <label class="field">Response time (min)<input id="radius" type="number" min="1" max="60" value="8"></label>
+        </div>
+        <label class="toggle"><input type="checkbox" id="placeRoads" checked><i></i>Road-network travel times (OSRM)</label>
+      </div>
+    </div>
+
+    <!-- engine -->
+    <div class="sec">
+      <div class="label">Quantum engine</div>
+      <label class="field" data-for="route">Solver
         <select id="solver">
-          <option value="auto">Auto (QAOA → hybrid for big trips)</option>
-          <option value="qaoa">QAOA — single circuit</option>
-          <option value="hybrid">Hybrid Q-LNS — any size</option>
-          <option value="classical">Classical only (exact)</option>
+          <option value="auto">Auto · single circuit or hybrid</option>
+          <option value="qaoa">QAOA · one circuit</option>
+          <option value="qlns">Q-LNS · hybrid for large trips</option>
+          <option value="classical">Classical only</option>
         </select>
       </label>
       <label class="field">Device
-        <select id="device">
-          <option value="aer">Ideal simulator (Qiskit Aer)</option>
-          <option value="noisy">IBM device noise model</option>
-          <option value="ibm">Real IBM Quantum hardware</option>
-        </select>
+        <select id="device"><option value="aer">Ideal simulator · Qiskit Aer</option></select>
       </label>
-      <label class="field" id="fakeField" hidden>Noise model
-        <select id="fakeBackend"></select>
-      </label>
-      <details class="advanced">
-        <summary>Advanced QAOA settings</summary>
-        <label class="field">Encoding
-          <select id="encoding">
-            <option value="compact">Compact (Lehmer) — log₂(k!) qubits</option>
-            <option value="onehot">One-hot QUBO + XY mixer — k² qubits</option>
-          </select>
-        </label>
-        <div class="grid2">
-          <label class="field">Layers p <input id="reps" type="number" min="1" max="8" value="3"></label>
-          <label class="field">Shots <input id="shots" type="number" min="64" max="100000" step="64" value="2048"></label>
-          <label class="field">Objective
-            <select id="objective"><option value="cvar">CVaR</option><option value="expectation">⟨H⟩</option></select>
-          </label>
-          <label class="field">CVaR α <input id="alpha" type="number" min="0.01" max="1" step="0.05" value="0.25"></label>
-          <label class="field">Restarts <input id="restarts" type="number" min="1" max="12" value="4"></label>
-          <label class="field">Max iter <input id="maxiter" type="number" min="10" max="2000" value="200"></label>
+      <details>
+        <summary>Advanced</summary>
+        <div>
+          <div class="grid3">
+            <label class="field">Layers p<input id="reps" type="number" min="1" max="6" value="3"></label>
+            <label class="field">Shots<input id="shots" type="number" min="64" max="20000" step="64" value="2048"></label>
+            <label class="field">Restarts<input id="restarts" type="number" min="1" max="10" value="4"></label>
+          </div>
+          <div class="grid2">
+            <label class="field">Objective<select id="objective"><option value="cvar">CVaR</option><option value="expectation">Expectation</option></select></label>
+            <label class="field">CVaR α<input id="alpha" type="number" min="0.05" max="1" step="0.05" value="0.25"></label>
+          </div>
+          <label class="field" data-for="route">Encoding<select id="encoding"><option value="auto">Compact (Lehmer) · ⌈log₂k!⌉ qubits</option><option value="onehot">One-hot QUBO · k² qubits</option></select></label>
+          <label class="toggle" data-for="route"><input type="checkbox" id="qlnsClassical" checked><i></i>Q-LNS: alternate with classical 2-opt</label>
         </div>
-        <label class="switch"><input type="checkbox" id="hybridClassical" checked><span></span>Hybrid: also use classical 2-opt moves (off = pure-quantum Q-LNS experiment)</label>
       </details>
-      <button id="solveBtn" class="btn primary block" disabled>⚛ Optimise route</button>
-      <p id="solveHint" class="muted xs center">Add at least 2 stops</p>
-    </section>
-  </aside>
+      <p class="hint" id="sizeHint"></p>
+      <button class="btn run" id="runBtn" disabled>Run</button>
+    </div>
+  </div>
+</aside>
 
-  <!-- ============================== map -->
-  <section class="map-wrap">
-    <div id="map" aria-label="Map"></div>
-    <div id="routeCard" class="route-card" hidden>
-      <div class="rc-main">
-        <div><span class="big" id="rcKm">–</span><span class="unit">km</span></div>
-        <div><span class="big" id="rcMin">–</span><span class="unit">min</span></div>
-        <span id="rcBadge" class="badge">–</span>
+<!-- =========================================================== console -->
+<aside class="panel right" aria-label="Quantum console">
+  <div class="pipe" id="pipe">
+    <div class="step" data-step="encode"><div class="bar-s"></div>Encode</div>
+    <div class="step" data-step="train"><div class="bar-s"></div>Train</div>
+    <div class="step" data-step="compile"><div class="bar-s"></div>Compile</div>
+    <div class="step" data-step="execute"><div class="bar-s"></div>Execute</div>
+    <div class="step" data-step="verify"><div class="bar-s"></div>Verify</div>
+  </div>
+  <div class="pipe-note" id="pipeNote">idle</div>
+  <div class="tabs" role="tablist">
+    <button class="on" data-tab="result">Result</button>
+    <button data-tab="train">Training</button>
+    <button data-tab="shots">Shots</button>
+    <button data-tab="circuit">Circuit</button>
+    <button data-tab="landscape">Landscape</button>
+    <button data-tab="compare">Compare</button>
+  </div>
+  <div class="scroll">
+    <div class="pane on" id="p-result">
+      <div class="empty" id="resultEmpty">
+        <span class="kicker">QAOA · QISKIT 2 · SAMPLERV2</span>
+        <h3>Plan a route or place ambulances.</h3>
+        Pick an example on the left and press <b>Run</b>. The console shows each stage live:
+        <ol><li><b>Encode</b> the decision into qubits</li><li><b>Train</b> the QAOA angles</li><li><b>Compile</b> for the selected processor</li><li><b>Execute</b> through a SamplerV2</li><li><b>Verify</b> against an exact classical solver</li></ol>
       </div>
-      <div class="rc-sub" id="rcSub"></div>
-      <div class="row gap-s">
-        <button class="btn sm" id="navBtn">▶ Simulate drive</button>
-        <button class="btn ghost sm" id="trackBtn">⌖ Live tracking</button>
-        <button class="btn ghost sm" id="shareBtn">⤴ Export</button>
-      </div>
+      <div id="resultBody" hidden></div>
     </div>
-    <div id="progress" class="progress-card" hidden>
-      <div class="spinner" aria-hidden="true"></div>
-      <div><strong id="progStage">Working…</strong><div class="muted xs" id="progDetail"></div></div>
+    <div class="pane" id="p-train"><div class="chart"><canvas id="cTrain"></canvas></div><p class="hint" id="trainNote"></p></div>
+    <div class="pane" id="p-shots"><div class="chart"><canvas id="cShots"></canvas></div><div class="tw" id="shotTable"></div></div>
+    <div class="pane" id="p-circuit"><div id="circuitBody" class="empty">Run QAOA to see the circuit.</div></div>
+    <div class="pane" id="p-landscape">
+      <p class="hint">Expected cost ⟨H⟩ for one QAOA layer over the (γ, β) plane, computed exactly. Low values (dark) are where good solutions are amplified. The optimiser has to find them.</p>
+      <button class="btn sm" id="scanBtn">Scan landscape</button>
+      <canvas class="heat" id="heat" width="400" height="260" hidden></canvas>
+      <p class="hint" id="heatNote"></p>
     </div>
-    <div id="offlineBanner" class="banner" hidden>
-      Backend offline — showing a <strong>classical</strong> route computed in your browser. No quantum computation was run.
-    </div>
-  </section>
+    <div class="pane" id="p-compare"><div id="compareBody" class="empty">Run something to compare against classical solvers.</div></div>
+  </div>
+</aside>
 
-  <!-- ============================== quantum lab -->
-  <section class="lab" id="lab">
-    <nav class="tabs" role="tablist">
-      <button role="tab" class="tab active" data-tab="overview">Overview</button>
-      <button role="tab" class="tab" data-tab="convergence">Convergence</button>
-      <button role="tab" class="tab" data-tab="measure">Measurements</button>
-      <button role="tab" class="tab" data-tab="circuit">Circuit</button>
-      <button role="tab" class="tab" data-tab="landscape">Landscape</button>
-      <button role="tab" class="tab" data-tab="bench">Benchmark</button>
-      <button role="tab" class="tab" data-tab="about">How it works</button>
-    </nav>
-    <div class="tab-body">
-      <div class="pane active" id="pane-overview">
-        <div class="empty" id="overviewEmpty">
-          <h3>Quantum Lab</h3>
-          <p>Add stops and press <b>Optimise route</b>. The route ordering is encoded into qubits, QAOA angles are trained variationally, and the circuit is executed through a Qiskit <code>SamplerV2</code> on the device you pick. Everything below is measured — including when quantum loses.</p>
-        </div>
-        <div id="kpis" class="kpis" hidden></div>
-        <div id="overviewNotes" class="notes"></div>
-      </div>
-      <div class="pane" id="pane-convergence"><div class="chart-box"><canvas id="convChart"></canvas></div><p class="muted xs" id="convNote"></p></div>
-      <div class="pane" id="pane-measure"><div class="chart-box"><canvas id="measChart"></canvas></div><div id="measTable"></div></div>
-      <div class="pane" id="pane-circuit">
-        <div id="circuitStats" class="kpis"></div>
-        <div class="row gap-s"><button class="btn sm" id="qasmBtn" disabled>⬇ Download OpenQASM 3</button><button class="btn ghost sm" id="copyQasmBtn" disabled>Copy</button></div>
-        <pre id="circuitDiagram" class="diagram">Run QAOA to see the circuit.</pre>
-      </div>
-      <div class="pane" id="pane-landscape">
-        <p class="muted">⟨H<sub>C</sub>⟩ over (γ, β) for one QAOA layer, computed exactly. Dark = low energy = good routes. This is the terrain the classical optimiser has to navigate.</p>
-        <button class="btn sm" id="landscapeBtn">Scan landscape</button>
-        <div class="heat-wrap"><canvas id="heatmap" width="480" height="300"></canvas></div>
-      </div>
-      <div class="pane" id="pane-bench"><div id="benchTable"></div><div class="chart-box" id="traceBox" hidden><canvas id="traceChart"></canvas></div><div id="windowTable"></div></div>
-      <div class="pane" id="pane-about">
-        <div class="about">
-          <h3>Pipeline</h3>
-          <ol>
-            <li><b>Encode.</b> Fixing the start/end leaves <i>k</i> stops to order. <b>Compact</b> encoding labels each of the k! orders by its Lehmer code → ⌈log₂ k!⌉ qubits (6 stops → 5 qubits) and every shot is a valid route. <b>One-hot</b> is the textbook QUBO with k² qubits, penalties and a constraint-preserving XY mixer.</li>
-            <li><b>Train.</b> QAOA angles (γ, β) are optimised with multi-start COBYLA on a CVaR objective using a vectorised statevector simulator (diagonal cost layer = one element-wise phase).</li>
-            <li><b>Execute.</b> The trained circuit is built in Qiskit, transpiled by the preset pass manager for the target, and run with <code>SamplerV2</code> on Aer, a fake IBM backend with its calibrated noise, or real IBM hardware (dynamical decoupling + Pauli twirling).</li>
-            <li><b>Verify.</b> Sampled mean energy is checked against the exact expectation (z-score) — noise shows up as a failed check. Results are graded against exact Held-Karp.</li>
-            <li><b>Scale.</b> Hybrid Q-LNS re-orders blocks of 1–3 stops with small QAOA circuits (≤ 7 qubits), sliding along the route.</li>
-          </ol>
-          <h3>Honesty notes</h3>
-          <ul>
-            <li>Classical solvers are faster at these sizes. This project shows how a quantum workflow is built, measured and run on hardware, not a quantum speed-up.</li>
-            <li>The compact encoding's cost gate is compiled from a table of all route costs, so its gate count grows exponentially. It shows how few qubits are needed, but it is not a scalable speed-up.</li>
-            <li>“Amplification” compares how often QAOA samples the optimal route with how often a random valid route would be optimal.</li>
-          </ul>
-        </div>
+<!-- =========================================================== views -->
+<section class="view" id="view-chip" hidden>
+  <div class="view-inner">
+    <span class="kicker">PROCESSOR</span>
+    <h2 id="chipTitle">IBM processor</h2>
+    <p class="lead" id="chipLead">Topology and calibration, read from the backend's Qiskit <code>Target</code>. Qubits used by your last run on this processor are outlined.</p>
+    <div class="row wrap" style="margin-bottom:12px">
+      <select id="chipSelect" style="width:auto"></select>
+      <div class="seg" id="chipMetric">
+        <button class="on" data-metric="readout_error">Readout error</button>
+        <button data-metric="t1_us">T1</button>
+        <button data-metric="t2_us">T2</button>
       </div>
     </div>
-  </section>
-</main>
+    <div class="chip-wrap">
+      <div class="card"><svg class="chip-svg" id="chipSvg"></svg>
+        <div class="legend" style="margin-top:10px"><span id="legLo"></span><div class="ramp" id="legRamp"></div><span id="legHi"></span></div>
+      </div>
+      <div class="card" id="chipStats"></div>
+    </div>
+  </div>
+</section>
 
-<dialog id="settingsDlg">
+<section class="view" id="view-ledger" hidden>
+  <div class="view-inner">
+    <span class="kicker">RUN LEDGER</span>
+    <h2>Every run, recorded</h2>
+    <p class="lead">Each quantum run on this server is appended to <code>backend/data/ledger.jsonl</code>. Runs on real IBM Quantum hardware are also written to <code>docs/hardware-runs.jsonl</code> with their IBM job id, so the results can be checked against IBM's own records.</p>
+    <div class="row" style="margin-bottom:10px">
+      <label class="toggle"><input type="checkbox" id="hwOnly"><i></i>Real hardware only</label>
+      <div class="spacer"></div>
+      <button class="btn sm" id="ledgerCsv"><svg class="i"><use href="#i-dl"/></svg>CSV</button>
+    </div>
+    <div class="card tw" id="ledgerBody">Loading…</div>
+  </div>
+</section>
+
+<section class="view" id="view-method" hidden>
+  <div class="view-inner">
+    <span class="kicker">METHOD</span>
+    <h2>How the quantum part works, and where it stops</h2>
+    <p class="lead">Built on the open-source <code>qroute</code> package (in this repository). Every number in this app is computed live; nothing is precomputed or simulated for show.</p>
+    <div class="method">
+      <div class="card"><h3>1 · Encode</h3><p><b>Routes</b>: each visiting order gets a Lehmer-code index, so <i>k</i> stops need ⌈log₂ k!⌉ qubits and every measurement is a valid route. <b>Coverage</b>: one qubit per candidate site, started in a Dicke state so exactly <i>k</i> sites are open in every shot.</p></div>
+      <div class="card"><h3>2 · Train</h3><p>QAOA alternates a cost layer exp(−iγH) and a mixer. Angles are trained with multi-start COBYLA on a CVaR objective, using an exact vectorised simulation. The cost layer is diagonal, so each evaluation takes milliseconds.</p></div>
+      <div class="card"><h3>3 · Compile</h3><p>The circuit is transpiled by Qiskit's preset pass manager for the selected processor's native gates and qubit connectivity. Two exact implementations of the cost layer are compiled, and the one with fewer two-qubit gates is kept.</p></div>
+      <div class="card"><h3>4 · Execute</h3><p>Ideal Aer, an IBM device noise model built from a real calibration snapshot, or a real IBM Quantum processor via Qiskit Runtime <code>SamplerV2</code> (with dynamical decoupling and Pauli twirling).</p></div>
+      <div class="card"><h3>5 · Verify</h3><p>Each shot is decoded and scored with the true objective. Results are graded against exact classical solvers (Held-Karp, exhaustive search). A z-test compares measured and ideal energy; noise shows up as a failed check.</p></div>
+      <div class="card"><h3>Limits, stated plainly</h3><ul>
+        <li>Classical solvers are faster at every size shown here.</li>
+        <li>The compact routing encoding's cost gate grows exponentially. It saves qubits, not computation.</li>
+        <li>On real noise models, circuits beyond roughly 200 two-qubit gates lose their advantage over random.</li>
+        <li>Greedy coverage is also optimal on almost all instances of this size.</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<dialog id="settings">
   <form method="dialog">
-    <h3>Settings</h3>
-    <label class="field">Backend API URL
-      <input id="apiInput" type="url" placeholder="http://localhost:5000">
-    </label>
-    <p class="muted xs">Run <code>python backend/app.py</code> locally. For real IBM hardware set <code>QISKIT_IBM_TOKEN</code> before starting the server — tokens never touch the browser.</p>
-    <div class="row gap-s end"><button class="btn ghost" value="cancel">Cancel</button><button class="btn primary" id="saveSettings" value="ok">Save</button></div>
+    <h3 style="margin:0;font-family:var(--display)">Settings</h3>
+    <label class="field">Backend URL<input id="apiUrl" type="url" placeholder="http://localhost:5000"></label>
+    <p class="hint">Real IBM hardware is enabled on the server with <code>QISKIT_IBM_TOKEN</code> or a saved Qiskit Runtime account. Credentials never reach the browser.</p>
+    <div class="row" style="justify-content:flex-end"><button class="btn ghost" value="cancel">Cancel</button><button class="btn" id="saveApi" value="ok">Save</button></div>
   </form>
 </dialog>
-<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div class="tip" id="tip" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="app.js"></script>
 </body>

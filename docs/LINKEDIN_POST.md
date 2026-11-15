@@ -1,34 +1,29 @@
-# LinkedIn post (draft)
+# LinkedIn post: draft
 
-Attach a 30–60 s screen recording: pick the "Hyderabad landmarks" demo → Optimise → show the live convergence chart → Measurements tab → switch Device to the IBM noise model and run again. Tag people and companies with @ in LinkedIn itself; the names below are placeholders.
+**Before posting:** rewrite the first two lines in your own words, attach a 45–60 s screen recording (Coverage → "Vijayawada · Amaravati · Guntur" → Place stations → Processor view), add your GitHub link, and type the @-tags inside LinkedIn so they link properly.
 
 ---
 
-I built a route planner whose routing step runs on a quantum computer. Then I measured it honestly. ⚛️🗺️
+I spent the last weeks building a quantum computing project, and I measured everything, including where quantum loses.
 
-**Quantum Maps Pro** takes stops on a real map, encodes the visiting order into qubits, trains a QAOA circuit, and runs it through Qiskit SamplerV2 on:
-• an ideal simulator
-• the calibrated noise model of an IBM Torino processor
-• real IBM Quantum hardware (Qiskit Runtime)
+**Quantum Maps Pro** plans delivery routes and decides where to place ambulance stations, using QAOA on Qiskit 2. It runs on simulators, on noise models of real IBM processors, and on real IBM Quantum hardware. Every answer is checked against an exact classical solver.
 
-Every answer is graded against an exact classical solver.
+What I learned:
 
-What I learned building it:
+🔹 **Encoding is everything.** The textbook way to write a 6-stop route needs 16 qubits, and at depth 3 it did worse than random guessing (0.4×). Numbering every route with its Lehmer code needs only 5 qubits, every shot is a valid route, and QAOA finds the best one 6× more often than chance.
 
-🔹 **Encoding matters more than anything.** The textbook one-hot QUBO needs 16 qubits for a 6-stop trip, and at depth 3 it did *worse* than random guessing (0.6×). Labelling each route by its Lehmer code (factorial number system) needs only **5 qubits**, every shot is a valid route, and QAOA samples the optimal route **6.2× more often than random**.
+🔹 **Ambulance placement fits quantum hardware well.** One qubit per candidate site, a Dicke-state start and an XY mixer, so every shot opens exactly k stations. It reached 21× amplification on 14 qubits, using only standard two-qubit gates.
 
-🔹 **Noise is visible, not hidden.** On the IBM Torino noise model the same circuit grows from 90 to 155 two-qubit gates after routing onto the chip, and the advantage drops to **3.3×**. A built-in statistical check flags it automatically.
+🔹 **Noise is the real enemy.** Compiled for IBM Torino's chip layout, the same circuit goes from 90 to 157 two-qubit gates, and the advantage falls to 2.8×. The app shows exactly which physical qubits were used and their calibration data, and a built-in statistical check flags the noise.
 
-🔹 **Hybrid beats either side alone.** For 10–14 stops, QAOA re-orders blocks of stops in ≤7-qubit circuits, alternating with classical 2-opt. It beat plain 2-opt on 5 of 6 test instances.
+🔹 **Honest limits.** Classical algorithms are still faster at these sizes, and greedy heuristics often find the same answer. This is not a speed-up claim. It's a complete, reproducible workflow from encoding to hardware.
 
-🔹 **Be honest about scale.** Classical solvers are still faster at these sizes, and the compact encoding's gate count grows exponentially. This isn't a quantum speed-up. It's a complete, reproducible quantum-optimisation workflow you can run on real hardware today.
+I packaged the quantum part as an open-source Python library, **qroute**, that works with any Qiskit SamplerV2. It has tests, tutorials and benchmarks you can rerun yourself.
 
-Under the hood: Qiskit 2.x, SamplerV2, preset pass managers, CVaR-QAOA with a constraint-preserving XY mixer, a vectorised statevector simulator for training, Held-Karp for ground truth, Flask, Leaflet and OSRM road distances. 27 tests, and every number reproduces with one command.
+🔗 Code: <GitHub link>
 
-Code (MIT): <GitHub link>
+I'd love feedback from anyone working on QAOA mixers, encodings or error mitigation.
 
-Feedback very welcome, especially from people working on QAOA mixers and encodings.
-
-@IBM Quantum @Qiskit @IBM Research
+@IBM Quantum @Qiskit
 
 #QuantumComputing #Qiskit #IBMQuantum #QAOA #Optimization #OpenSource #Python
